@@ -218,7 +218,7 @@ export function stepFoil(rider, input, world, P, dt = DT) {
     f.pumpAge = 0; f.pulse = 1;
     f.bad = clamp01(f.bad + R.badGain * (1 - q));
     if (tau < pp.spam * pp.period) f.hv += (f.pumps % 2 ? 1 : -1) * pp.spamKick;   // klepanie rozhuśtuje deskę
-    else f.hv -= pp.bob * (0.5 + 0.5 * q);
+    else { f.hv += pp.rise * q - pp.bob * 0.3; f.lift = Math.min(1, (f.lift || 0) + pp.liftGain * q); }   // dobre pompnięcie wynosi deskę, słabe prawie nic
     f.pitchKick = pp.pitch * (0.4 + 0.6 * (1 - q)) + pp.pitch * 0.6;
     rider.events.push({ type: 'foilPump', q, grade: f.lastGrade });
   }
@@ -326,7 +326,10 @@ export function stepFoil(rider, input, world, P, dt = DT) {
   // wysokość: sprężyna skrzydła wokół wysokości z trymu; bez prędkości i po wyjściu skrzydła z wody opada
   const trimIn = clamp(Number.isFinite(input.lean) ? input.lean : 0, -1, 1);   // + w przód: niżej
   f.trim = trimIn;
-  const target = F.rideH - (trimIn > 0 ? trimIn * F.trimDown : trimIn * F.trimUp);
+  f.lift = (f.lift || 0) * Math.exp(-dt / pp.liftTau);
+  const sp = clamp01((v - stall) / Math.max(0.01, F.cruise * k - stall));   // 0 przy przeciągnięciu, 1 przy prędkości przelotowej
+  const base = F.hLow + F.hSpeed * sp + F.hPump * f.lift;   // wysokość z energii: słabe pompowanie = nisko nad wodą
+  const target = Math.min(F.breachH - 0.03, base - (trimIn > 0 ? trimIn * F.trimDown : trimIn * F.trimUp * 0.6));
   let lift = clamp01((v - L.fade * stall) / ((1 - L.fade) * stall));
   let sink = L.sinkG;
   if (f.breachT > 0) { f.breachT -= dt; lift = 0; sink = L.breachG; }

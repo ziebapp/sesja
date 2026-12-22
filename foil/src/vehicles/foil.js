@@ -19,7 +19,8 @@ export const FOIL = {
   cornerReach: 1.0,         // m: niski ląd, za którym w tej odległości na kursie znów jest woda, to ząbek brzegu — foil przelatuje nad nim
   dry: { step: 0.25, reach: 8, ring: 0.75, flatNy: 0.999, level: 0.02, up: 0.5 },   // powrót po upadku: szukanie suchego, płaskiego miejsca (krok, zasięg, promień kręgu, płaskość, różnica wysokości w kręgu, zakres sondy)
   radius: 0.25, height: 1.7,   // bryła do sweepBody
-  rideH: 0.45,              // m: wysokość deski nad wodą bez trymu
+  rideH: 0.45,
+  hLow: 0.14, hSpeed: 0.28, hPump: 0.20,   // m: wysokość docelowa = hLow + hSpeed·(prędkość względem przelotowej) + hPump·(energia pompowania)              // m: wysokość deski nad wodą bez trymu
   hMin: 0.25, hMax: 0.65,   // m: bezpieczne pasmo (wskaźnik HUD)
   breachH: 0.70,            // m: powyżej skrzydło wychodzi z wody
   touchH: 0.05,             // m: poniżej deska siada na wodzie
@@ -31,7 +32,8 @@ export const FOIL = {
     spam: 0.45,             // × period: szybsze stuknięcia to klepanie (qSpam)
     qSpam: 0.05, qLate: 0.55, lateAt: 2.0,   // jakość klepania; jakość spóźnionego pompnięcia od lateAt × period
     good: 0.85, ok: 0.40,   // progi ocen: zielona / żółta / czerwona
-    bob: 0.9,               // m/s: każde pompnięcie wciska deskę w dół, sprężyna skrzydła oddaje
+    bob: 0.9, rise: 0.75, liftGain: 0.55, liftTau: 1.3,   // m/s w górę za dobre pompnięcie; przyrost i zanik (s) energii pompowania
+                  // m/s: każde pompnięcie wciska deskę w dół, sprężyna skrzydła oddaje
     pitch: 5 * deg,         // rad: kiwnięcie nosa przy pompnięciu
     spamKick: 0.55,         // m/s: klepanie rozhuśtuje wysokość (na przemian góra / dół)
     pulseT: 0.32,           // s: czas ugięcia kolan po stuknięciu (dla animacji)
