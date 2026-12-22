@@ -1,0 +1,179 @@
+// Oznakowanie poziome jezdni wyznaczane z danych mapy (krawężniki + raster nawierzchni), bez three.js.
+// Z każdego krawężnika idą próbki co `step`; od próbki w stronę jezdni mierzona jest szerokość ulicy
+// (do pierwszego bloku naprzeciw). Gdzie ulica jest asfaltowa i ma szerokość pasa ruchu w obie strony,
+// powstaje oś: przerywana linia środkowa, przy końcach linia zatrzymania albo przejście,
+// a na szerokich ulicach kreski zatok postojowych przy krawężniku. Tylko wygląd: kolizja ich nie zna.
+
+export const MARK = {
+  step: 1.0,            // m między próbkami wzdłuż krawężnika
+  probe: 0.25,          // m kroku pomiaru szerokości
+  minW: 5.0, maxW: 13,  // m: ulice z linią środkową
+  minRun: 14,           // m: krótsze odcinki bez oznakowania
+  jump: 1.6,            // m: większy skok osi między próbkami kończy odcinek
+  dash: 2, gap: 4, line: 0.12,
+  endMargin: 3,         // m bez kresek przy końcu odcinka
+  stop: { back: 1.6, w: 0.4, minRun: 24 },
+  zebra: { back: 1.2, len: 3, bar: 0.5, pitch: 1.0, minRun: 40 },
+  bays: { minW: 6.8, depth: 1.9, pitch: 5.6, tick: 0.1, foot: 0.7, chunk: 28, share: 0.6 },
+  smooth: 3,            // próbki z każdej strony do wygładzenia osi
+};
+
+const ASPHALT = 0;
+
+// Kanoniczna strona ulicy: z dwóch krawężników tej samej ulicy (normalne przeciwne) próbki daje jeden.
+export const canonicalSide = (nx, nz) => nx > 0.02 || (Math.abs(nx) <= 0.02 && nz > 0);
+
+// Szerokość jezdni od punktu (x, z) w kierunku (nx, nz): odległość do pierwszego bloku, albo Infinity.
+export function roadWidth(lm, x, z, nx, nz, max = MARK.maxW + 1) {
+  for (let d = MARK.probe; d <= max; d += MARK.probe) {
+    const px = x + nx * d, pz = z + nz * d;
+    if (!lm.inBounds(px, pz)) return Infinity;
+    if (lm.isBlock(px, pz)) return d - MARK.probe / 2;
+  }
+  return Infinity;
+}
+
+// Odcinki osi: [{ pts: [[x, z, half, side]…] }] — half: połowa szerokości pasa do krawężnika po stronie próbek.
+export function centreRuns(ground, lm, surfaceAt) {
+  const runs = [];
+  for (const kerb of ground.kerbs || []) {
+    const p = kerb.pts, n = p.length / 2;
+    if (n < 2) continue;
+    let run = null;
+    const close = () => { if (run && run.pts.length >= 2) runs.push(run); run = null; };
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = p[i * 2], az = p[i * 2 + 1], dx = p[j * 2] - ax, dz = p[j * 2 + 1] - az, L = Math.hypot(dx, dz);
+      if (!(L > 1e-6)) continue;
+      const nx = dz / L, nz = -dx / L;               // strona jezdni (lewa od kierunku obiegu)
+      if (!canonicalSide(nx, nz)) { close(); continue; }
+      const m = Math.max(1, Math.round(L / MARK.step));
+      for (let k = 0; k < m; k++) {
+        const t = (k + 0.5) / m, x = ax + dx * t, z = az + dz * t;
+        const W = roadWidth(lm, x + nx * 0.3, z + nz * 0.3, nx, nz) + 0.3;
+        const bay = W >= MARK.bays.minW ? MARK.bays.depth : 0;
+        const c = bay + (W - bay) / 2;
+        const cx = x + nx * c, cz = z + nz * c;
+        const ok = W >= MARK.minW && W <= MARK.maxW && surfaceAt(cx, cz) === ASPHALT
+          && surfaceAt(x + nx * 1.2, z + nz * 1.2) === ASPHALT && surfaceAt(x + nx * (W - 1.2), z + nz * (W - 1.2)) === ASPHALT;
+        if (!ok) { close(); continue; }
+        const q = [cx, cz, W - c, nx, nz, x, z, bay];
+        if (run) {
+          const last = run.pts[run.pts.length - 1];
+          if (Math.hypot(cx - last[0], cz - last[1]) > MARK.jump) close();
+        }
+        if (!run) run = { pts: [] };
+        run.pts.push(q);
+      }
+    }
+    close();
+  }
+  // wygładzenie osi i długość
+  const out = [];
+  for (const r of runs) {
+    const src = r.pts, n = src.length, pts = [];
+    for (let i = 0; i < n; i++) {
+      let x = 0, z = 0, c = 0;
+      for (let k = Math.max(0, i - MARK.smooth); k <= Math.min(n - 1, i + MARK.smooth); k++) { x += src[k][0]; z += src[k][1]; c++; }
+      pts.push([x / c, z / c, ...src[i].slice(2)]);
+    }
+    let len = 0;
+    const cum = [0];
+    for (let i = 1; i < n; i++) { len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); cum.push(len); }
+    if (len >= MARK.minRun) out.push({ pts, cum, len });
+  }
+  return out;
+}
+
+const hash01 = (a, b) => {
+  let h = (Math.imul(Math.round(a * 8) | 0, 374761393) ^ Math.imul(Math.round(b * 8) | 0, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+// Punkt i styczna osi w odległości s od początku odcinka.
+function along(run, s) {
+  const { pts, cum } = run;
+  let i = 1;
+  while (i < pts.length - 1 && cum[i] < s) i++;
+  const a = pts[i - 1], b = pts[i], seg = cum[i] - cum[i - 1] || 1, t = (s - cum[i - 1]) / seg;
+  const tx = (b[0] - a[0]) / seg, tz = (b[1] - a[1]) / seg;
+  return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, tx, tz, half: a[2] + (b[2] - a[2]) * t, src: t < 0.5 ? a : b };
+}
+
+// Czworokąt wzdłuż osi: środek (x, z), styczna (tx, tz), długość wzdłuż, szerokość w poprzek, przesunięcie w bok.
+function bar(out, x, z, tx, tz, len, width, side = 0) {
+  const px = -tz, pz = tx, hl = len / 2, hw = width / 2;
+  const cx = x + px * side, cz = z + pz * side;
+  out.push({
+    pts: [[cx - tx * hl - px * hw, cz - tz * hl - pz * hw], [cx + tx * hl - px * hw, cz + tz * hl - pz * hw],
+      [cx + tx * hl + px * hw, cz + tz * hl + pz * hw], [cx - tx * hl + px * hw, cz - tz * hl + pz * hw]],
+    uv: [[0, 0], [len, 0], [len, 1], [0, 1]],
+  });
+}
+
+// Wszystkie znaki jako czworokąty { pts: [[x, z]×4], uv: [[u (m wzdłuż), v (0..1 w poprzek)]×4] }.
+export function roadMarkings(ground, lm, surfaceAt) {
+  const quads = [];
+  const runs = centreRuns(ground, lm, surfaceAt);
+  for (const run of runs) {
+    const { len } = run;
+    const ends = [0, 1].map((e) => {
+      const p = run.pts[e ? run.pts.length - 1 : 0];
+      const zebra = len >= MARK.zebra.minRun && hash01(p[0], p[1]) < 0.5;
+      const stop = len >= MARK.stop.minRun;
+      return { zebra, stop, clear: zebra ? MARK.zebra.back + MARK.zebra.len + 1.2 + MARK.stop.w + 1 : stop ? MARK.stop.back + MARK.stop.w + 1 : MARK.endMargin };
+    });
+    // linia środkowa
+    const period = MARK.dash + MARK.gap;
+    const s0 = Math.max(MARK.endMargin, ends[0].clear), s1 = len - Math.max(MARK.endMargin, ends[1].clear);
+    const count = Math.floor((s1 - s0 + MARK.gap) / period);
+    const pad = (s1 - s0 - (count * period - MARK.gap)) / 2;
+    for (let k = 0; k < count; k++) {
+      const q = along(run, s0 + pad + k * period + MARK.dash / 2);
+      bar(quads, q.x, q.z, q.tx, q.tz, MARK.dash, MARK.line);
+    }
+    // końce: przejście i linia zatrzymania (na pasie prowadzącym do końca odcinka)
+    ends.forEach((end, e) => {
+      const dir = e ? 1 : -1;                       // kierunek jazdy w stronę tego końca względem stycznej
+      const at = (back) => along(run, e ? len - back : back);
+      let stopBack = MARK.stop.back;
+      if (end.zebra) {
+        const q = at(MARK.zebra.back + MARK.zebra.len / 2);
+        const src = q.src, far = src[2], near = (src[5] - src[0]) * src[3] + (src[6] - src[1]) * src[4];   // do krawężników
+        // strona próbek leży po −n; pasy od krawężnika do krawężnika (n = (src[3], src[4]))
+        const nSide = q.tx * src[4] - q.tz * src[3] >= 0 ? 1 : -1;   // znak n względem osi poprzecznej (−tz, tx)
+        const a = near + 0.35, b = far - 0.35;       // a < 0 po stronie próbek, b > 0 naprzeciw
+        for (let o = a + MARK.zebra.bar / 2; o <= b - MARK.zebra.bar / 2 + 1e-6; o += MARK.zebra.pitch) {
+          bar(quads, q.x, q.z, q.tx, q.tz, MARK.zebra.len, MARK.zebra.bar, o * nSide);
+        }
+        stopBack = MARK.zebra.back + MARK.zebra.len + 1.2;
+      }
+      if (end.stop) {
+        const q = at(stopBack + MARK.stop.w / 2);
+        const src = q.src;
+        const nSide = q.tx * src[4] - q.tz * src[3] >= 0 ? 1 : -1;
+        // prawa strona jazdy w kierunku dir·t to (−tz, tx)·dir; szerokość pasa po tej stronie
+        const right = dir;
+        const onN = right * nSide > 0;               // prawa strona = strona +n (naprzeciw próbek)?
+        const near = -((src[5] - src[0]) * src[3] + (src[6] - src[1]) * src[4]) - src[7];
+        const w = (onN ? src[2] : near) - 0.25;
+        if (w > 1) bar(quads, q.x, q.z, q.tx, q.tz, MARK.stop.w, w, right * (w / 2 + MARK.line));
+      }
+    });
+    // zatoki postojowe po stronie próbek (krawężnik w src[5..6], normalna src[3..4])
+    let next = MARK.bays.pitch / 2;
+    for (let i = 1; i < run.pts.length - 1; i++) {
+      const s = run.pts[i];
+      if (!(s[7] > 0) || run.cum[i] < next || run.cum[i] < ends[0].clear + 2 || run.cum[i] > len - ends[1].clear - 2) continue;
+      next = run.cum[i] + MARK.bays.pitch;
+      // zatoki tylko na części odcinków (stały los na kawałek ulicy)
+      if (hash01(run.pts[0][0] + Math.floor(run.cum[i] / MARK.bays.chunk) * 7.3, run.pts[0][1]) > MARK.bays.share) continue;
+      const nx = s[3], nz = s[4], d = MARK.bays.depth;
+      // kreska prostopadła od krawężnika i stopka wzdłuż jezdni (kształt T)
+      bar(quads, s[5] + nx * (d / 2 + 0.05), s[6] + nz * (d / 2 + 0.05), nx, nz, d - 0.1, MARK.bays.tick);
+      bar(quads, s[5] + nx * d, s[6] + nz * d, -nz, nx, MARK.bays.foot, MARK.bays.tick);
+    }
+  }
+  return { quads, runs };
+}

@@ -1,7 +1,8 @@
-// Scena złotej godziny: renderer, światło, niebo, mgła, cienie i poziomy jakości.
+// Scena: mocne ciepłe słońce 30° nad horyzontem, chłodne cienie, niebo z chmurami, mgła, cienie i poziomy jakości.
 // Wartości palety i model jasności: palette.js.
 import * as THREE from 'three';
 import { LIGHT, SKY, sunDirection, bounceDirection, hexToRgb, srgbToLinear } from './palette.js';
+import { SHADE } from './sun-shade.js';
 
 export { LIGHT, sunDirection };
 
@@ -50,16 +51,18 @@ function isTouchDevice() {
   return (navigator.maxTouchPoints || 0) > 0 || matchMedia('(pointer: coarse)').matches;
 }
 
-// Niebo złotej godziny: gradient wysokości (ciepły horyzont = mgła → krem → blady błękit),
-// pomarańczowa poświata wokół słońca i tarcza. Kolory liniowe, potem mapowanie tonów jak reszta sceny.
+// Niebo: gradient wysokości (ciepły horyzont = mgła → rozbielony błękit → czysty błękit), miękkie chmury
+// z szumu na płaszczyźnie nad kamerą (jaśniejsze od strony słońca, chłodny spód), poświata i tarcza słońca.
+// Kolory liniowe, potem mapowanie tonów jak reszta sceny.
 const linHex = (h) => new THREE.Vector3(...hexToRgb(h).map(srgbToLinear));
 function createSky(dir) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uHorizon: { value: linHex(SKY.horizon) }, uMid: { value: linHex(SKY.mid) }, uZenith: { value: linHex(SKY.zenith) },
       uGlow: { value: linHex(SKY.glow) }, uSun: { value: linHex(SKY.sun).multiplyScalar(SKY.sunBoost) },
+      uCloudLit: { value: linHex(SKY.cloudLit) }, uCloudShade: { value: linHex(SKY.cloudShade) },
       uSunDir: { value: dir.clone() }, uSunCos: { value: Math.cos(SKY.sunSizeDeg / 2 * Math.PI / 180) },
-      uGlowPower: { value: SKY.glowPower },
+      uGlowPower: { value: SKY.glowPower }, uCover: { value: SKY.cloudCover }, uScale: { value: SKY.cloudScale },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -70,20 +73,40 @@ function createSky(dir) {
         gl_Position.z = gl_Position.w;   // na płaszczyźnie far
       }`,
     fragmentShader: `
-      uniform vec3 uHorizon, uMid, uZenith, uGlow, uSun, uSunDir;
-      uniform float uSunCos, uGlowPower;
+      uniform vec3 uHorizon, uMid, uZenith, uGlow, uSun, uSunDir, uCloudLit, uCloudShade;
+      uniform float uSunCos, uGlowPower, uCover, uScale;
       varying vec3 vDir;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.5, s = 0.0;
+        for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; }
+        return s / 0.9375;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
         // kamera ridera widzi niebo do ok. 15° nad horyzontem, więc błękit zaczyna się nisko
-        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.04, h));
-        c = mix(c, uZenith, smoothstep(0.03, 0.32, h));
+        vec3 c = mix(uHorizon, uMid, smoothstep(0.0, 0.07, h));
+        c = mix(c, uZenith, smoothstep(0.05, 0.45, h));
         float mu = max(dot(d, uSunDir), 0.0);
-        float g = pow(mu, uGlowPower) * (1.0 - 0.5 * smoothstep(0.0, 0.4, h));
-        c = mix(c, uGlow, 0.85 * g) + uGlow * 0.8 * pow(mu, 48.0);
+        // chmury: rzut kierunku na płaszczyznę; przy horyzoncie rzedną i giną w mgle
+        vec2 p = d.xz / (h + 0.12) * uScale;
+        float n = fbm(p + vec2(3.7, 1.9));
+        float cov = smoothstep(1.0 - uCover - 0.08, 1.0 - uCover + 0.24, n);
+        // światło chmury: jaśniej, gdzie w stronę słońca chmura jest cieńsza
+        vec2 sd = normalize(uSunDir.xz + vec2(1e-4)) * 0.22;
+        float thick = fbm(p + sd + vec2(3.7, 1.9));
+        float lit = clamp(0.62 + 1.6 * (n - thick) + 0.3 * (1.0 - cov), 0.0, 1.0);
+        vec3 cloud = mix(uCloudShade, uCloudLit, lit) + uGlow * 0.5 * pow(mu, 6.0);
+        c = mix(c, cloud, cov * smoothstep(0.01, 0.08, h) * 0.95);
+        float g = pow(mu, uGlowPower) * (1.0 - 0.4 * smoothstep(0.0, 0.5, h));
+        c = mix(c, uGlow, 0.55 * g) + uGlow * 0.9 * pow(mu, 64.0);
         float disk = smoothstep(uSunCos - 0.00004, uSunCos + 0.00004, dot(d, uSunDir));
-        c = mix(c, uSun, disk);
+        c = mix(c, uSun, disk * (1.0 - 0.6 * cov));
         if (d.y < 0.0) c = uHorizon;    // pod horyzontem tylko mgła
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -155,6 +178,7 @@ export function createScene(canvas, quality = 'auto') {
       });
     }
     renderer.shadowMap.enabled = shadows;
+    SHADE.uShadowNear.value.z = shadows ? 1 : 0;   // bez mapy cieni cień budynków bierze w całości mapa światła
     sun.castShadow = shadows;
     if (shadows && sun.shadow.mapSize.x !== cfg.shadow) {
       sun.shadow.mapSize.set(cfg.shadow, cfg.shadow);
@@ -183,6 +207,7 @@ export function createScene(canvas, quality = 'auto') {
       .addScaledVector(lightUp, b).addScaledVector(dir, c);
     sun.target.updateMatrixWorld();
     sun.position.copy(sun.target.position).addScaledVector(dir, SUN_DIST);
+    SHADE.uShadowNear.value.x = x; SHADE.uShadowNear.value.y = z;
   }
 
   // Utrata kontekstu WebGL (telefon, sterownik): komunikat i wstrzymanie rysowania.

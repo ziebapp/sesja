@@ -1,53 +1,83 @@
-// Paleta złotej godziny: światło, niebo, mgła i bazowe kolory nawierzchni (sRGB).
+// Paleta: mocne ciepłe słońce i chłodne cienie; światło, niebo, mgła i bazowe kolory nawierzchni (sRGB).
 // Czyste stałe i model jasności bez three.js, żeby relacje jasności sprawdzały testy w Node.
 
 export const LIGHT = {
-  sun: { color: 0xffc38a, intensity: 5.0, elevationDeg: 12, azimuthDeg: 250 },
-  // światło nieba: jasny, prawie neutralny krem z góry, brązowawe odbicie od ziemi z dołu
-  hemi: { sky: 0xe8e4de, ground: 0x6e5d4e, intensity: 1.2 },
-  // odbite ciepłe światło od nasłonecznionych fasad, z kierunku przeciwnego do słońca, bez cienia
-  bounce: { color: 0xffb98a, intensity: 0.4, elevationDeg: 25 },
-  fog: { color: 0xf0cfa4, density: 0.0032 },
-  exposure: 1.4,
+  // Słońce: mocne, ciepłe, 30° nad horyzontem — sunlit do cienia na asfalcie ok. 3:1 (test palette).
+  sun: { color: 0xffd6a0, intensity: 4.6, elevationDeg: 30, azimuthDeg: 250 },
+  // światło nieba: błękit z góry (chłodne cienie), brązowawe odbicie od ziemi z dołu
+  hemi: { sky: 0xaec0e0, ground: 0x6b6257, intensity: 2.6 },
+  // odbite ciepłe światło od nasłonecznionych fasad: poziomo, z kierunku przeciwnego do słońca, bez cienia;
+  // elewacja 0°, więc nie rozjaśnia płaskiego podłoża (cień z mapy światła gasi na nim tylko słońce)
+  bounce: { color: 0xffc9a0, intensity: 0.5, elevationDeg: 0 },
+  fog: { color: 0xefd7b6, density: 0.0016 },
+  exposure: 1.05,
   shadow: { size: 50, bias: -0.0005, normalBias: 0.02 },   // size: bok rzutu ortograficznego w m
 };
 
-// Niebo: gradient od ciepłego horyzontu (= kolor mgły) przez krem do bladego błękitu w zenicie,
-// pomarańczowa poświata wokół słońca i widoczna tarcza.
+// Niebo: ciepły horyzont (= kolor mgły), wyżej czysty błękit, miękkie chmury z szumu,
+// poświata wokół słońca i widoczna tarcza.
 export const SKY = {
   horizon: LIGHT.fog.color,
-  mid: 0xf3d9b6,        // ok. 5° nad horyzontem
-  zenith: 0x8fb3d9,     // blady błękit
-  glow: 0xffa860,       // poświata przy słońcu
-  sun: 0xffe9c2,        // tarcza
+  mid: 0x9cc0ea,        // ok. 6° nad horyzontem: jasny błękit
+  zenith: 0x3f7fd0,     // nasycony błękit
+  glow: 0xffd9a0,       // poświata przy słońcu
+  sun: 0xfff1d6,        // tarcza
   sunSizeDeg: 1.6,      // średnica kątowa tarczy (w grze większa niż w naturze)
-  glowPower: 5,         // zawężenie poświaty
+  glowPower: 6,         // zawężenie poświaty
   sunBoost: 6,          // jasność tarczy przed mapowaniem tonów
+  cloudLit: 0xfff6ea,   // chmura od strony słońca
+  cloudShade: 0x8f9db5, // spód chmury: chłodny szary
+  cloudCover: 0.48,     // 0..1: ile nieba zajmują chmury
+  cloudScale: 1.1,      // gęstość wzoru
 };
 
 // Bazowe kolory nawierzchni (sRGB 0..1) według indeksu SURFACES; wzory dokłada shader podłoża.
 export const SURFACE_COLORS = [
   [0.47, 0.46, 0.45],   // asphalt: średni szary
-  [0.78, 0.75, 0.70],   // slabs: jasne płyty
-  [0.74, 0.66, 0.58],   // pavers: kostka, ciepła
-  [0.66, 0.62, 0.57],   // sett
-  [0.62, 0.58, 0.53],   // cobbles
-  [0.64, 0.61, 0.56],   // yard: ubity żwir i beton podwórek
-  [0.42, 0.53, 0.28],   // grass
-  [0.78, 0.76, 0.71],   // stairs
-  [0.26, 0.38, 0.44],   // water
+  [0.76, 0.74, 0.70],   // slabs: jasne płyty betonowe
+  [0.70, 0.58, 0.48],   // pavers: kostka, ciepła
+  [0.64, 0.61, 0.57],   // sett
+  [0.60, 0.57, 0.53],   // cobbles
+  [0.60, 0.57, 0.52],   // yard: ubity żwir i beton podwórek
+  [0.36, 0.52, 0.22],   // grass
+  [0.76, 0.74, 0.70],   // stairs
+  [0.22, 0.38, 0.46],   // water
   [0.84, 0.69, 0.46],   // osb
 ];
 
+// Farba pozioma, beton krawężnika (lico i wierzch), stal torów.
+export const PAINT = [0.90, 0.89, 0.85];
+export const KERB = { face: [0.74, 0.73, 0.70], top: [0.70, 0.69, 0.66], width: 0.15 };
+
 // Okna: szyba odbija niebo (emisja), część okien ciepło oświetlona od środka.
 export const WINDOW = {
-  reflectLow: 0xe9c9a2, reflectHigh: 0xa9c0d6, reflect: 0.3,   // odbicie nieba w szybie
-  glass: 0x3a4250,                                             // kolor rozproszony szyby
-  lit: 0xffc27a, litShare: 0.22, litStrength: 0.9,             // ciepłe światło w części okien
+  reflectLow: 0x9d8f80, reflectHigh: 0x86aede, reflect: 0.34,  // odbicie w szybie: u dołu zabudowa, u góry niebo
+  glass: 0x27303c,                                             // kolor rozproszony szyby
+  lit: 0xffc27a, litShare: 0.14, litStrength: 0.9,             // ciepłe światło w części okien
+};
+
+// Fasady: cegła (czerwono-brązowa, wozówkowa, z fugą) albo ciepły tynk; wybór stałym hashem id budynku.
+export const FACADE = {
+  brickShare: 0.45,
+  brick: [0x9a4a35, 0x8a3f2e, 0xa5563a, 0x7d3c30, 0xb0603f, 0x934836],
+  mortar: 0xcbbfae,
+  plaster: [0xe2cfa8, 0xe9d9bb, 0xd9bf98, 0xe6c79a, 0xd4c2a8, 0xecd6b0, 0xcdbfa6, 0xdfc39c],
+  plinth: 0x77726b,         // cokół: szary kamień
+  trim: 0xefe7d8,           // gzymsy, parapety, ramy
+  frameDark: 0x2b2a2c,      // ciemna stolarka witryn i części okien
+  door: 0x4a3526,
+  // szyldy nad witrynami: jednolite pasy koloru, bez napisów i znaków
+  fascia: [0x2f4a3c, 0x7a2f2a, 0x26384f, 0x3a3a3c, 0x8a6a2c, 0x5b2f4a],
 };
 
 // Dachy ceglaste (sRGB hex) według `tint` budynku.
 export const ROOF_COLORS = [0xa4513a, 0x9a4a35, 0xb05c40, 0x8f4632, 0xa85a3e, 0x96503c];
+
+// Drzewa: korony od ciepłej zieleni po ochrę (los na drzewo), pień.
+export const TREE = { crown: [0x5f8f3a, 0x7a9a36, 0x93a23a, 0xb39a34, 0xc48a2e, 0x6a8f3c], trunk: 0x4a3828 };
+
+// Balustrady i poręcze: czarna stal.
+export const RAILING = { color: 0x1b1c1e, bar: 0.016, pitch: 0.12 };
 
 // --- model jasności (powtarza oświetlenie Lambert i ACES Filmic z three.js r188) ------------
 

@@ -1,53 +1,79 @@
-// Model ridera (manekin, wzrost 1,78 m) i deski. Ciało to siatki ze wspólnym szkieletem,
-// jedna siatka na materiał; deska to trzy siatki. Pozę liczy pose.js, tu tylko jej nałożenie.
+// Model ridera (wzrost 1,78 m) i deski. Strój uliczny z niskiej siatki budowanej w kodzie: luźna czarna
+// bluza z kapturem na plecach, szerokie jeansy z fałdami nad butem, płaskie buty z jasną podeszwą, czapka.
+// Ciało to jedna siatka ze szkieletem (kolory w wierzchołkach, tkanina z szumu w shaderze), deska druga.
+// Pozę liczy pose.js, tu tylko jej nałożenie. Cień kontaktowy: contact-shadow.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BODY, hipPos, anklePos, boardLift } from './pose.js';
 import { CARRY } from '../vehicles/params.js';
+import { createContactShadow } from './contact-shadow.js';
 
 export const SKIN_COLOR = 0xd9b99b;
-const COLORS = { shirt: 0xf1efe9, pants: 0x4a4d53, shoes: 0x222222, cap: 0x34363a,
-  deck: 0x2a2622, truck: 0xb7bbc0, wheel: 0xece4cf };
+export const COLORS = {
+  // bluza: czerń z chłodnym odcieniem (pomarańczowe słońce złotej godziny nie robi z niej brązu),
+  // na tyle jasna, żeby fałdy było widać także w cieniu; materiał bez połysku
+  hoodie: 0x1c222c, hoodieLight: 0x363f4f, string: 0xd8d2c4,
+  denim: 0x4d72a6, denimLight: 0x86a6cb, denimDark: 0x304f7a,
+  shoe: 0x202023, sole: 0xe9e3d4, cap: 0x2b2d33,
+  grip: 0x151515, wood: 0xc9a26b, deckBottom: 0x7a2a22, truck: 0x8f9398, wheel: 0xece4cf, bearing: 0x6d6f73,
+};
 
 // Wymiary ciała nad biodrem (m) — razem z BODY dają 1,78 m od podeszwy do czubka głowy.
 const SPINE_Y = 0.08, NECK_Y = 0.46, HEAD_Y = 0.08, SHOULDER = [0.19, 0.40];
 const UPPER_ARM = 0.29, FOREARM = 0.25;
-const SEG = { cap: 3, radial: 10 };                    // podział kapsuł: budżet trójkątów
+// Wysokości stawów w pozie spoczynkowej (układ ciała: początek na podłożu pod środkiem deski).
+const Y_HIP = BODY.deckTop + BODY.ankle + BODY.shin + BODY.thigh;
+const Y_KNEE = Y_HIP - BODY.thigh, Y_ANKLE = Y_KNEE - BODY.shin;
+const Y_SPINE = Y_HIP + SPINE_Y, Y_NECK = Y_SPINE + NECK_Y, Y_HEAD = Y_NECK + HEAD_Y;
+const Y_SHOULDER = Y_SPINE + SHOULDER[1], Y_ELBOW = Y_SHOULDER - UPPER_ARM, Y_WRIST = Y_ELBOW - FOREARM;
 
 const DECK = { len: 0.80, width: 0.20, thick: 0.013, bottom: 0.085, flat: 0.27, kick: 20 * Math.PI / 180,
   rows: 24, cols: 4 };
-const WHEEL = { r: 0.027, w: 0.032, x: 0.085, seg: 14 };
+const WHEEL = { r: 0.027, w: 0.032, x: 0.085, seg: 12 };
 const BENCH_SEAT = 0.45;                               // m: wierzch siedziska ławki (furniture.js)
 // Niesienie ławki: ramię do przodu na wysokość bioder, przedramię lekko zgięte.
 const CARRY_ARM = { upper: -0.75, fore: -0.55 };
+// Zgięcie łokcia (rad): spoczynkowe i dodatkowe przy ramieniu odwiedzionym od `from` o `span`.
+const ELBOW = { rest: 0.35, raise: 0.75, from: 0.3, span: 0.8 };
 
-function materials() {
-  const m = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-  return {
-    skin: m(SKIN_COLOR, 0.75),
-    shirt: m(COLORS.shirt, 0.9),        // bawełna
-    pants: m(COLORS.pants, 0.8),
-    shoes: m(COLORS.shoes, 0.6),
-    cap: m(COLORS.cap, 0.9),            // czapka w materiale stroju
-    deck: m(COLORS.deck, 0.85),
-    truck: m(COLORS.truck, 0.35, 0.8),
-    wheel: m(COLORS.wheel, 0.5),
+const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mul3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const clamp01 = v => (v > 0 ? (v < 1 ? v : 1) : 0);
+const band = (v, a, b, c, d) => clamp01((v - a) / (b - a)) * clamp01((d - v) / (d - c));   // 0..1..1..0
+// Stały pseudolosowy rozrzut z położenia: lekkie zróżnicowanie odcienia wierzchołków.
+const jitter = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s) - 0.5; };
+
+const C = Object.fromEntries(Object.entries({ ...COLORS, skin: SKIN_COLOR }).map(([k, v]) => [k, lin(v)]));
+
+// Materiał stroju i deski: kolor z wierzchołków, a ziarno tkaniny (i papieru ściernego) z szumu
+// w układzie spoczynkowym siatki, więc wzór trzyma się materiału przy zginaniu.
+// Lambert, bez odbłysku: na prawie czarnej tkaninie połysk od pomarańczowego słońca dawał brąz.
+function fabricMaterial() {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGrain;\nvarying float vGrain;\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = aGrain;\nvRest = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vGrain;
+        varying vec3 vRest;
+        float fabHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float fabNoise(vec3 p) {
+          vec3 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(fabHash(i), fabHash(i + vec3(1, 0, 0)), f.x), mix(fabHash(i + vec3(0, 1, 0)), fabHash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(fabHash(i + vec3(0, 0, 1)), fabHash(i + vec3(1, 0, 1)), f.x), mix(fabHash(i + vec3(0, 1, 1)), fabHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float weave = fabNoise(vRest * vec3(150.0, 60.0, 150.0)) - 0.5;   // nitki: drobno w poziomie
+          float wear = fabNoise(vRest * 21.0) - 0.5;                          // przetarcia
+          diffuseColor.rgb *= 1.0 + vGrain * (0.22 * weave + 0.20 * wear);
+        }`);
   };
-}
-
-// Kapsuła wzdłuż osi y kości, środek na y = cy.
-function capsule(r, len, cy, sx = 1, sz = 1) {
-  const g = new THREE.CapsuleGeometry(r, len, SEG.cap, SEG.radial);
-  g.scale(sx, 1, sz);
-  g.translate(0, cy, 0);
-  return g;
-}
-
-function ellipsoid(r, sx, sy, sz, y, w = 14, h = 10) {
-  const g = new THREE.SphereGeometry(r, w, h);
-  g.scale(sx, sy, sz);
-  g.translate(0, y, 0);
-  return g;
+  return mat;
 }
 
 function buildSkeleton() {
@@ -59,7 +85,7 @@ function buildSkeleton() {
     return b;
   };
   const root = bone('root', null, 0, 0, 0);
-  const pelvis = bone('pelvis', root, 0, BODY.deckTop + BODY.ankle + BODY.shin + BODY.thigh, 0);
+  const pelvis = bone('pelvis', root, 0, Y_HIP, 0);
   const spine = bone('spine', pelvis, 0, SPINE_Y, 0);
   const neck = bone('neck', spine, 0, NECK_Y, 0);
   const head = bone('head', neck, 0, HEAD_Y, 0);
@@ -77,78 +103,384 @@ function buildSkeleton() {
   return b;
 }
 
-// Segmenty: [kość, materiał, geometria w układzie kości].
-function bodySegments() {
-  const segs = [
-    ['pelvis', 'pants', ellipsoid(0.15, 1.15, 0.75, 0.85, -0.02)],
-    ['spine', 'shirt', capsule(0.14, 0.26, 0.22, 1.25, 0.75)],
-    ['neck', 'skin', capsule(0.05, 0.06, 0.04)],
-    ['head', 'skin', ellipsoid(0.1, 0.92, 1.15, 1.0, 0.10, 16, 12)],        // głowa manekina bez twarzy
-  ];
-  // czapka z daszkiem: kopuła na czubku głowy i daszek z przodu (+z)
-  const dome = new THREE.SphereGeometry(0.104, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-  dome.scale(0.94, 0.9, 1.04);
-  dome.translate(0, 0.115, 0);
-  const visor = new THREE.CylinderGeometry(0.09, 0.09, 0.008, 12, 1, false, -Math.PI / 2, Math.PI);
-  visor.scale(1, 1, 1.1);
-  visor.rotateX(0.15);
-  visor.translate(0, 0.12, 0.055);
-  segs.push(['head', 'cap', dome], ['head', 'cap', visor]);
-  for (const k of ['L', 'R']) {
-    segs.push(
-      ['upperArm' + k, 'shirt', capsule(0.056, 0.10, -0.07)],               // rękaw koszulki
-      ['upperArm' + k, 'skin', capsule(0.045, 0.18, -0.15)],
-      ['forearm' + k, 'skin', capsule(0.04, 0.18, -0.12)],
-      ['hand' + k, 'skin', capsule(0.035, 0.07, -0.07, 1, 0.6)],
-      ['thigh' + k, 'pants', capsule(0.085, 0.30, -0.22)],                  // luźne spodnie
-      ['shin' + k, 'pants', capsule(0.072, 0.32, -0.21)],
-    );
-    const shoe = new THREE.CapsuleGeometry(0.05, 0.17, SEG.cap, SEG.radial);
-    shoe.rotateX(Math.PI / 2);
-    shoe.scale(1, 0.75, 1);
-    shoe.translate(0, -0.035, 0.05);
-    segs.push(['foot' + k, 'shoes', shoe]);
+// --- geometria -------------------------------------------------------------------------------
+
+// Rura z pierścieni (od góry do dołu) wokół osi y, bez szwu: gładkie normalne dookoła.
+// Pierścień: { y, rx, rz, cx, cz, tilt (y rośnie ku +z), shade }. sq < 1 daje przekrój bliższy prostokątowi.
+function tube(rings, seg, { capTop = true, capBottom = true, sq = 1 } = {}) {
+  const pos = [], shade = [], idx = [];
+  for (const r of rings) {
+    for (let i = 0; i < seg; i++) {
+      const a = i / seg * Math.PI * 2, s = Math.sin(a), c = Math.cos(a);
+      const dx = r.rx * Math.sign(s) * Math.abs(s) ** sq, dz = (r.rz ?? r.rx) * Math.sign(c) * Math.abs(c) ** sq;
+      pos.push((r.cx || 0) + dx, r.y + (r.tilt || 0) * dz, (r.cz || 0) + dz);
+      shade.push(r.shade ?? 1);
+    }
   }
-  return segs;
+  for (let j = 0; j + 1 < rings.length; j++) {
+    for (let i = 0; i < seg; i++) {
+      const t0 = j * seg + i, t1 = j * seg + (i + 1) % seg, b0 = t0 + seg, b1 = t1 + seg;
+      idx.push(t0, b0, b1, t0, b1, t1);
+    }
+  }
+  const cap = (r, first, top) => {
+    const c = pos.length / 3;
+    pos.push(r.cx || 0, r.y + (top ? 0.25 : -0.25) * Math.min(r.rx, r.rz ?? r.rx), r.cz || 0);
+    shade.push(r.shade ?? 1);
+    for (let i = 0; i < seg; i++) {
+      const a = first + i, b = first + (i + 1) % seg;
+      if (top) idx.push(c, a, b); else idx.push(c, b, a);
+    }
+  };
+  if (capTop) cap(rings[0], 0, true);
+  if (capBottom) cap(rings[rings.length - 1], (rings.length - 1) * seg, false);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aShade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
-function buildBody(mats) {
+// Łata na powierzchni rury (kieszeń): siatka kątów a0..a1 i wysokości, odsunięta o off od przekroju at(y).
+// taper zwęża górę łaty, drop obniża środek dolnej krawędzi (szpic kieszeni).
+function patch(at, yTop, yBottom, a0, a1, { off = 0.006, rows = 2, cols = 3, taper = 0, drop = 0 } = {}) {
+  const pos = [], shade = [], idx = [];
+  for (let j = 0; j <= rows; j++) {
+    const v = j / rows, mid = (a0 + a1) / 2, half = (a1 - a0) / 2 * (1 - taper * (1 - v));
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols, a = mid + half * (u * 2 - 1);
+      const y = yTop + (yBottom - yTop) * v - (j === rows ? drop * (1 - Math.abs(u * 2 - 1)) : 0);
+      const r = at(y);
+      pos.push((r.cx || 0) + (r.rx + off) * Math.sin(a), y + (r.tilt || 0) * r.rz * Math.cos(a), (r.cz || 0) + (r.rz + off) * Math.cos(a));
+      shade.push(i === 0 || i === cols || j === 0 || j === rows ? 1 : 0);    // 1 = brzeg (szew)
+    }
+  }
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const t0 = j * (cols + 1) + i, t1 = t0 + 1, b0 = t0 + cols + 1, b1 = b0 + 1;
+      idx.push(t0, b0, b1, t0, b1, t1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aShade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Przekrój rury na wysokości y (liniowo między pierścieniami).
+function ringAt(rings) {
+  return (y) => {
+    let a = rings[0], b = rings[rings.length - 1];
+    for (let i = 0; i + 1 < rings.length; i++) if (y <= rings[i].y && y >= rings[i + 1].y) { a = rings[i]; b = rings[i + 1]; break; }
+    const t = a.y === b.y ? 0 : clamp01((a.y - y) / (a.y - b.y));
+    const l = (k, d = 0) => (a[k] ?? d) + ((b[k] ?? d) - (a[k] ?? d)) * t;
+    return { rx: l('rx'), rz: (a.rz ?? a.rx) + ((b.rz ?? b.rx) - (a.rz ?? a.rx)) * t, cx: l('cx'), cz: l('cz'), tilt: l('tilt') };
+  };
+}
+
+// Wagi z wysokości: stops = [[y, kość], …] od góry; między kolejnymi wysokościami płynne przejście.
+function chain(stops) {
+  return (x, y) => {
+    if (y >= stops[0][0]) return [[stops[0][1], 1]];
+    for (let i = 0; i + 1 < stops.length; i++) {
+      const [ya, a] = stops[i], [yb, b] = stops[i + 1];
+      if (y <= ya && y >= yb) {
+        if (a === b) return [[a, 1]];
+        const t = (ya - y) / (ya - yb);
+        return [[a, 1 - t], [b, t]];
+      }
+    }
+    return [[stops[stops.length - 1][1], 1]];
+  };
+}
+
+function ellipsoid(r, sx, sy, sz, w = 12, h = 8) {
+  const g = new THREE.SphereGeometry(r, w, h);
+  g.scale(sx, sy, sz);
+  return g;
+}
+
+// Części ciała: [geometria w układzie ciała (poza spoczynkowa), kolor, ziarno, wagi].
+// kolor: stała albo funkcja (v) → [r, g, b] liniowo, v = { x, y, z, nx, ny, nz, shade }.
+// wagi: nazwa kości albo funkcja (x, y, z) → [[kość, waga], …].
+function bodyParts() {
+  const parts = [];
+  const add = (geo, color, grain, weights) => parts.push({ geo, color, grain, weights });
+  // miękka tkanina: spody fałd ciemniejsze, drobny rozrzut odcienia
+  const cloth = (base, light) => (v) => {
+    const k = (0.66 + 0.34 * (v.ny * 0.5 + 0.5)) * (1 + 0.10 * jitter(v.x, v.y, v.z));
+    const valley = Math.min(1, v.shade);            // doliny fałd wyraźnie ciemniejsze od grzbietów
+    return mul3(mix3(base, light, clamp01((v.shade - 1) * 5)), k * valley * valley);
+  };
+  const hoodie = cloth(C.hoodie, C.hoodieLight);
+
+  // --- jeansy: siedzenie i dwie szerokie nogawki z fałdami nad butem
+  const seat = [
+    { y: Y_HIP + 0.060, rx: 0.160, rz: 0.115 },
+    { y: Y_HIP + 0.010, rx: 0.186, rz: 0.138, cz: -0.004 },
+    { y: Y_HIP - 0.060, rx: 0.200, rz: 0.154, cz: -0.012 },
+    { y: Y_HIP - 0.130, rx: 0.196, rz: 0.152, cz: -0.014 },
+    { y: Y_HIP - 0.195, rx: 0.164, rz: 0.128, cz: -0.010, shade: 0.9 },      // nisko opuszczony krok, węższy od ud
+    { y: Y_HIP - 0.240, rx: 0.110, rz: 0.090, cz: -0.004, shade: 0.7 },
+  ];
+  const denim = (v) => {
+    // przetarcia: przód ud i kolana, siedzenie; ciemniej w szwach po bokach i w dolinach fałd
+    const front = Math.max(0, v.nz) * band(v.y, Y_KNEE - 0.12, Y_KNEE + 0.02, Y_HIP - 0.16, Y_HIP - 0.04);
+    const back = Math.max(0, -v.nz) * band(v.y, Y_HIP - 0.26, Y_HIP - 0.18, Y_HIP - 0.08, Y_HIP);
+    const ridge = clamp01((v.shade - 1) * 5);
+    const fade = clamp01(0.75 * front + 0.22 * back + 0.6 * ridge + 0.25 * jitter(v.x * 3, v.y * 3, v.z * 3));
+    const seam = 1 - 0.16 * Math.abs(v.nx) ** 6;
+    const k = (0.82 + 0.18 * (v.ny * 0.5 + 0.5)) * seam * Math.min(1, v.shade);
+    return mul3(mix3(mix3(C.denim, C.denimDark, clamp01((1 - v.shade) * 1.6)), C.denimLight, fade), k);
+  };
+  add(tube(seat, 14, { sq: 0.85 }), denim, 1, 'pelvis');
+  // kieszenie z tyłu: naszyta łata, jaśniejsza od przetarcia, ze szpicem na dole
+  const seatAt = ringAt(seat);
+  const pocket = (v) => mul3(mix3(C.denim, C.denimLight, 0.35 + 0.3 * v.shade), 0.98 + 0.1 * jitter(v.x, v.y, v.z));
+  for (const side of [1, -1]) {
+    const mid = Math.PI + side * 0.60;
+    add(patch(seatAt, Y_HIP - 0.085, Y_HIP - 0.195, mid - 0.33, mid + 0.33, { drop: 0.026, off: 0.011, rows: 2, cols: 2 }), pocket, 1, 'pelvis');
+  }
+  for (const [side, k] of [[1, 'L'], [-1, 'R']]) {
+    const cx = side * BODY.hipHalf;
+    const leg = [
+      { y: Y_HIP + 0.000, rx: 0.090, rz: 0.100 },
+      { y: Y_HIP - 0.070, rx: 0.106, rz: 0.114 },
+      { y: Y_HIP - 0.160, rx: 0.111, rz: 0.120 },
+      { y: Y_HIP - 0.270, rx: 0.108, rz: 0.114 },
+      { y: Y_KNEE + 0.090, rx: 0.104, rz: 0.110, shade: 0.94 },
+      { y: Y_KNEE + 0.035, rx: 0.102, rz: 0.110, cz: 0.004 },
+      { y: Y_KNEE, rx: 0.103, rz: 0.112, cz: 0.008, shade: 1.1 },
+      { y: Y_KNEE - 0.045, rx: 0.101, rz: 0.108, cz: 0.004, shade: 0.9 },
+      { y: Y_KNEE - 0.140, rx: 0.102, rz: 0.106 },
+      { y: Y_KNEE - 0.240, rx: 0.106, rz: 0.110, cz: -0.004 },
+      // spiętrzone fałdy nad butem: nierówne grzbiety i doliny, tył nogawki niżej niż przód
+      { y: Y_ANKLE + 0.120, rx: 0.108, rz: 0.113, cz: -0.006, shade: 0.92 },
+      { y: Y_ANKLE + 0.092, rx: 0.117, rz: 0.123, cz: -0.002, tilt: 0.16, shade: 1.14 },
+      { y: Y_ANKLE + 0.066, rx: 0.106, rz: 0.111, cz: -0.010, tilt: 0.05, shade: 0.66 },
+      { y: Y_ANKLE + 0.036, rx: 0.120, rz: 0.127, cz: -0.004, tilt: 0.22, shade: 1.16 },
+      { y: Y_ANKLE + 0.016, rx: 0.110, rz: 0.116, cz: -0.012, tilt: 0.26, shade: 0.7 },
+      { y: Y_ANKLE - 0.006, rx: 0.118, rz: 0.126, cz: -0.010, tilt: 0.30, shade: 1.1 },
+      { y: Y_ANKLE - 0.006, rx: 0.070, rz: 0.080, cz: -0.006, tilt: 0.30, shade: 0.3 },       // wnętrze nogawki
+    ].map(r => ({ ...r, cx }));
+    add(tube(leg, 12), denim, 1, chain([[Y_HIP + 0.03, 'pelvis'], [Y_HIP - 0.13, 'thigh' + k],
+      [Y_KNEE + 0.07, 'thigh' + k], [Y_KNEE - 0.07, 'shin' + k]]));
+  }
+
+  // --- bluza: korpus z opuszczonym dołem i ściągaczem, rękawy z mankietem, kaptur na plecach
+  const torso = [
+    { y: Y_NECK + 0.020, rx: 0.062, rz: 0.062, cz: -0.004 },
+    { y: Y_NECK - 0.012, rx: 0.108, rz: 0.086, cz: -0.006 },
+    { y: Y_SHOULDER + 0.036, rx: 0.170, rz: 0.102, cz: -0.008 },
+    { y: Y_SHOULDER + 0.010, rx: 0.236, rz: 0.112, cz: -0.007 },      // karczek obejmuje wszycie rękawów
+    { y: Y_SHOULDER - 0.040, rx: 0.218, rz: 0.130, cz: -0.006 },
+    { y: Y_SHOULDER - 0.100, rx: 0.200, rz: 0.138, cz: -0.002 },
+    { y: Y_SPINE + 0.180, rx: 0.202, rz: 0.146, shade: 0.95 },
+    { y: Y_SPINE + 0.080, rx: 0.204, rz: 0.154, cz: 0.004, shade: 1.05 },
+    { y: Y_SPINE - 0.010, rx: 0.210, rz: 0.162, cz: 0.008, shade: 0.92 },
+    { y: Y_HIP + 0.010, rx: 0.218, rz: 0.170, cz: 0.006, tilt: 0.08, shade: 1.12 },     // bluza opada na biodra
+    { y: Y_HIP - 0.030, rx: 0.218, rz: 0.170, cz: 0.002, tilt: 0.14, shade: 0.78 },
+    { y: Y_HIP - 0.048, rx: 0.203, rz: 0.158, tilt: 0.16, shade: 1.08 },                // ściągacz, z tyłu niżej
+    { y: Y_HIP - 0.080, rx: 0.201, rz: 0.156, tilt: 0.16 },
+    { y: Y_HIP - 0.076, rx: 0.150, rz: 0.110, tilt: 0.16, shade: 0.4 },
+  ];
+  const torsoW = chain([[Y_SPINE + 0.12, 'spine'], [Y_HIP - 0.02, 'pelvis']]);
+  add(tube(torso, 16, { sq: 0.9, capTop: false }), hoodie, 1, torsoW);
+  // kieszeń-kangurka z przodu
+  add(patch(ringAt(torso), Y_SPINE + 0.085, Y_HIP - 0.005, -0.72, 0.72, { taper: 0.35, off: 0.008, cols: 4 }),
+    (v) => mul3(mix3(C.hoodie, C.hoodieLight, v.shade), 1.0), 1, torsoW);
+  // sznurki kaptura
+  for (const side of [1, -1]) {
+    const s = new THREE.BoxGeometry(0.007, 0.13, 0.007);
+    s.rotateZ(side * 0.06);
+    s.translate(side * 0.032, Y_NECK - 0.105, 0.128);
+    add(s, C.string, 0.3, 'spine');
+  }
+  // kaptur: wałek wokół szyi i miękka bryła opadająca na plecy
+  const collar = new THREE.TorusGeometry(0.078, 0.034, 6, 12);
+  collar.rotateX(Math.PI / 2);
+  collar.scale(1.12, 1, 1.0);
+  collar.rotateX(0.42);
+  collar.translate(0, Y_NECK + 0.012, -0.022);
+  add(collar, (v) => hoodie({ ...v, shade: 1.06 }), 1, 'spine');
+  const hood = ellipsoid(0.1, 1.5, 1.45, 0.6, 12, 8);
+  {
+    // płaska klapa zwężająca się ku dołowi, a nie kula na karku
+    const p = hood.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = clamp01(-p.getY(i) / 0.145);
+      p.setX(i, p.getX(i) * (1 - 0.55 * t * t));
+      p.setZ(i, p.getZ(i) * (1 - 0.35 * t));
+    }
+    hood.computeVertexNormals();
+  }
+  hood.rotateX(0.30);
+  hood.translate(0, Y_NECK - 0.085, -0.135);
+  add(hood, (v) => hoodie({ ...v, shade: v.ny < -0.2 ? 0.75 : (v.nz < -0.3 ? 1.1 : 1) }), 1, 'spine');
+
+  for (const [side, k] of [[1, 'L'], [-1, 'R']]) {
+    const cx = side * SHOULDER[0];
+    const sleeve = [
+      { y: Y_SHOULDER - 0.004, rx: 0.046 },
+      { y: Y_SHOULDER - 0.045, rx: 0.075, rz: 0.084 },
+      { y: Y_SHOULDER - 0.100, rx: 0.076, rz: 0.082 },
+      { y: Y_ELBOW + 0.085, rx: 0.071, rz: 0.076, shade: 0.94 },
+      { y: Y_ELBOW + 0.030, rx: 0.069, rz: 0.073 },
+      { y: Y_ELBOW, rx: 0.070, rz: 0.074, shade: 1.08 },
+      { y: Y_ELBOW - 0.040, rx: 0.067, rz: 0.070, shade: 0.9 },
+      { y: Y_WRIST + 0.110, rx: 0.065, rz: 0.068 },
+      { y: Y_WRIST + 0.060, rx: 0.073, rz: 0.076, shade: 1.12 },      // rękaw zbiera się nad mankietem
+      { y: Y_WRIST + 0.036, rx: 0.060, rz: 0.062, shade: 0.7 },
+      { y: Y_WRIST + 0.028, rx: 0.046, rz: 0.048, shade: 1.05 },      // mankiet
+      { y: Y_WRIST - 0.004, rx: 0.045, rz: 0.047 },
+      { y: Y_WRIST - 0.002, rx: 0.030, rz: 0.030, shade: 0.4 },
+    ].map(r => ({ ...r, cx }));
+    add(tube(sleeve, 10), hoodie, 1, chain([[Y_ELBOW + 0.06, 'upperArm' + k], [Y_ELBOW - 0.06, 'forearm' + k]]));
+    // dłoń: płaska, bez palców
+    const hand = ellipsoid(0.05, 0.42, 1.2, 0.8, 8, 6);
+    hand.translate(cx, Y_WRIST - 0.062, 0.004);
+    add(hand, C.skin, 0.12, 'hand' + k);
+    // but: jasna podeszwa i ciemna cholewka, płaski, szeroki nosek
+    for (const g of shoeGeometries()) {
+      g.translate(side * BODY.hipHalf, Y_ANKLE, 0);
+      add(g, null, 0.3, 'foot' + k);                    // kolory buta są już w geometrii
+    }
+  }
+
+  // --- szyja, głowa bez twarzy, uszy, czapka z daszkiem
+  const neck = new THREE.CylinderGeometry(0.052, 0.058, 0.13, 10, 1, true);
+  neck.translate(0, Y_NECK + 0.045, 0);
+  add(neck, C.skin, 0.12, 'neck');
+  const head = ellipsoid(0.1, 0.96, 1.15, 1.04, 16, 12);
+  head.translate(0, Y_HEAD + 0.10, 0);
+  add(head, C.skin, 0.12, 'head');
+  for (const side of [1, -1]) {
+    const ear = ellipsoid(0.026, 0.5, 1.25, 0.9, 6, 4);
+    ear.translate(side * 0.094, Y_HEAD + 0.085, -0.008);
+    add(ear, mul3(C.skin, 0.94), 0.12, 'head');
+  }
+  const dome = new THREE.SphereGeometry(0.104, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  dome.scale(1.0, 1.0, 1.10);
+  dome.translate(0, Y_HEAD + 0.116, 0);
+  const visor = new THREE.CylinderGeometry(0.092, 0.092, 0.009, 12, 1, false, -Math.PI / 2, Math.PI);
+  visor.scale(1, 1, 1.35);
+  {
+    // daszek wygięty: boki opadają, żeby z przodu nie znikał w kreskę
+    const p = visor.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - 1.6 * p.getX(i) * p.getX(i));
+    visor.computeVertexNormals();
+  }
+  visor.rotateX(0.34);
+  visor.translate(0, Y_HEAD + 0.124, 0.056);
+  const capCol = (v) => mul3(C.cap, (0.86 + 0.14 * (v.ny * 0.5 + 0.5)) * (1 + 0.08 * jitter(v.x, v.y, v.z)));
+  add(dome, capCol, 0.8, 'head');
+  add(visor, capCol, 0.8, 'head');
+  return parts;
+}
+
+// But w układzie kostki: podeszwa na y = −BODY.ankle, palce ku +z. Kolory w atrybucie (twarde krawędzie).
+function shoeGeometries() {
+  // 28,5 cm, środek blisko osi deski: pięta i palce wystają poza blat po kilka cm
+  const Z0 = -0.135, Z1 = 0.150, zc = (Z0 + Z1) / 2, half = (Z1 - Z0) / 2;
+  const round = (g, hw, k) => {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const az = Math.abs(p.getZ(i) - zc), straight = half - hw;
+      if (az > straight) { const t = Math.min(1, (az - straight) / hw); p.setX(i, p.getX(i) * Math.sqrt(1 - k * t * t)); }
+    }
+  };
+  const paint = (g, fn) => {
+    const p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) col.set(fn(p.getX(i), p.getY(i), p.getZ(i)), i * 3);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const SOLE = 0.032, y0 = -BODY.ankle;
+  const sole = new THREE.BoxGeometry(0.116, SOLE, Z1 - Z0, 2, 1, 6);
+  sole.translate(0, y0 + SOLE / 2, zc);
+  round(sole, 0.058, 0.8);
+  paint(sole, (x, y) => mul3(C.sole, y < y0 + 0.004 ? 0.55 : 1));
+  const upper = new THREE.BoxGeometry(0.110, 1, Z1 - Z0 - 0.010, 2, 1, 6);
+  upper.translate(0, 0.5, zc);
+  round(upper, 0.055, 0.85);
+  const top = (z) => (z < -0.04 ? 0.034 : z < 0.045 ? 0.034 - (z + 0.04) / 0.085 * 0.034 : 0.0 - (z - 0.045) / 0.105 * 0.010);
+  const p = upper.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const isTop = p.getY(i) > 0.5;
+    if (isTop) { p.setY(i, top(p.getZ(i))); p.setX(i, p.getX(i) * 0.82); } else p.setY(i, y0 + SOLE);
+  }
+  paint(upper, (x, y, z) => mul3(C.shoe, 1 + 0.25 * jitter(x, y, z)));
+  return [sole, upper];
+}
+
+function buildBody(mat) {
   const bones = buildSkeleton();
   const list = Object.values(bones);
-  bones.root.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(list);
-  const byMat = {};
-  for (const [boneName, mat, geo] of bodySegments()) {
+  const index = Object.fromEntries(list.map((b, i) => [b.name, i]));
+  const geos = [];
+  for (const { geo, color, grain, weights } of bodyParts()) {
     const g = geo;
-    g.applyMatrix4(bones[boneName].matrixWorld);
-    const n = g.attributes.position.count;
-    const idx = new Uint16Array(n * 4), w = new Float32Array(n * 4);
-    const bi = list.indexOf(bones[boneName]);
-    for (let i = 0; i < n; i++) { idx[i * 4] = bi; w[i * 4] = 1; }
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
-    (byMat[mat] ||= []).push(g);
+    const pos = g.attributes.position, nor = g.attributes.normal, sh = g.attributes.aShade, n = pos.count;
+    const col = g.attributes.color ? g.attributes.color.array : new Float32Array(n * 3);
+    const gr = new Float32Array(n), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    const v = {};
+    for (let i = 0; i < n; i++) {
+      v.x = pos.getX(i); v.y = pos.getY(i); v.z = pos.getZ(i);
+      v.nx = nor.getX(i); v.ny = nor.getY(i); v.nz = nor.getZ(i);
+      v.shade = sh ? sh.getX(i) : 1;
+      if (!g.attributes.color) col.set(typeof color === 'function' ? color(v) : color, i * 3);
+      gr[i] = grain;
+      const w = typeof weights === 'function' ? weights(v.x, v.y, v.z) : [[weights, 1]];
+      w.forEach(([name, k], j) => { si[i * 4 + j] = index[name]; sw[i * 4 + j] = k; });
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', pos);
+    out.setAttribute('normal', nor);
+    out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    out.setAttribute('aGrain', new THREE.Float32BufferAttribute(gr, 1));
+    out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    out.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    out.setIndex(g.index);
+    geos.push(out);
   }
   const group = new THREE.Group();
   group.add(bones.root);
-  const meshes = [];
-  for (const [mat, geos] of Object.entries(byMat)) {
-    const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), mats[mat]);
-    mesh.name = 'rider-' + mat;
-    mesh.frustumCulled = false;            // granice z pozy spoczynkowej nie obejmują ruchu
-    group.add(mesh);
-    meshes.push(mesh);
-  }
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), mat);
+  mesh.name = 'rider-body';
+  mesh.frustumCulled = false;            // granice z pozy spoczynkowej nie obejmują ruchu
+  group.add(mesh);
   group.updateMatrixWorld(true);
-  for (const mesh of meshes) mesh.bind(skeleton, mesh.matrixWorld);
-  return { group, bones, meshes };
+  mesh.bind(new THREE.Skeleton(list), mesh.matrixWorld);
+  return { group, bones, meshes: [mesh] };
+}
+
+// --- deska -----------------------------------------------------------------------------------
+
+// Kolor i ziarno części deski z funkcji (x, y, z, i) → [r, g, b, ziarno].
+function paintBoard(g, fn) {
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3), gr = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const c = fn(p.getX(i), p.getY(i), p.getZ(i), i);
+    col.set([c[0], c[1], c[2]], i * 3);
+    gr[i] = c[3] || 0;
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aGrain', new THREE.Float32BufferAttribute(gr, 1));
+  g.deleteAttribute('uv');
+  return g;
 }
 
 // Blat: prostopadłościan podzielony wzdłuż, końce zaokrąglone, nos i ogon uniesione.
+// Wierzch to czarny papier ścierny, bok pokazuje jasną sklejkę, spód jest barwiony.
 function deckGeometry() {
   const { len, width, thick, bottom, flat, kick, rows, cols } = DECK;
   const g = new THREE.BoxGeometry(width, thick, len, cols, 1, rows);
-  const pos = g.attributes.position;
+  const pos = g.attributes.position, face = g.attributes.normal.clone();
   const hw = width / 2, straight = len / 2 - hw;
   for (let i = 0; i < pos.count; i++) {
     const z = pos.getZ(i), az = Math.abs(z);
@@ -160,59 +492,80 @@ function deckGeometry() {
     pos.setY(i, pos.getY(i) + bottom + thick / 2 + rise);
   }
   g.computeVertexNormals();
-  return g;
+  return paintBoard(g, (x, y, z, i) => {
+    const ny = face.getY(i);
+    if (ny > 0.5) return [...C.grip, 1.6];
+    if (ny < -0.5) {
+      // starty lakier na nosie i ogonie odsłania drewno
+      const worn = clamp01((Math.abs(z) - flat) / (len / 2 - flat)) * 0.7;
+      return [...mix3(C.deckBottom, C.wood, worn), 0.5];
+    }
+    return [...C.wood, 0.4];
+  });
 }
 
 function truckGeometries() {
   const parts = [];
   for (const z of [-BODY.truckZ, BODY.truckZ]) {
-    const base = new THREE.BoxGeometry(0.06, 0.012, 0.08);
-    base.translate(0, DECK.bottom - 0.006, z);
-    const hanger = new THREE.CylinderGeometry(0.014, 0.02, 0.05, 8);
-    hanger.translate(0, DECK.bottom - 0.035, z);
-    const axle = new THREE.CylinderGeometry(0.012, 0.012, 2 * WHEEL.x, 8);
+    const dir = Math.sign(z);
+    const base = new THREE.BoxGeometry(0.056, 0.010, 0.082);
+    base.translate(0, DECK.bottom - 0.005, z);
+    const pivot = new THREE.CylinderGeometry(0.013, 0.019, 0.034, 6);       // sworzeń z gumkami
+    pivot.rotateX(-dir * 0.35);
+    pivot.translate(0, DECK.bottom - 0.026, z + dir * 0.006);
+    const hanger = new THREE.CylinderGeometry(0.011, 0.016, 0.105, 6);       // wieszak: grubszy przy sworzniu
+    hanger.rotateZ(Math.PI / 2);
+    hanger.scale(1, 1.1, 1.5);
+    hanger.translate(0, WHEEL.r + 0.004, z);
+    const axle = new THREE.CylinderGeometry(0.0045, 0.0045, 2 * WHEEL.x + WHEEL.w + 0.008, 6);
     axle.rotateZ(Math.PI / 2);
     axle.translate(0, WHEEL.r, z);
-    parts.push(base, hanger, axle);
+    for (const g of [base, pivot, hanger]) parts.push(paintBoard(g, () => [...C.truck, 0.15]));
+    parts.push(paintBoard(axle, () => [...mul3(C.truck, 0.7), 0]));
   }
-  return mergeGeometries(parts);
+  return parts;
 }
 
-function wheelGeometry() {
+function wheelGeometries() {
   const parts = [];
   for (const z of [-BODY.truckZ, BODY.truckZ]) {
     for (const x of [-WHEEL.x, WHEEL.x]) {
-      const w = new THREE.CylinderGeometry(WHEEL.r, WHEEL.r, WHEEL.w, WHEEL.seg);
+      // profil koła: fazowane krawędzie bieżnika, w środku ciemne łożysko
+      const r = WHEEL.r, h = WHEEL.w / 2;
+      const w = new THREE.LatheGeometry([[0.008, -h * 0.9], [r * 0.62, -h], [r, -h * 0.55], [r, h * 0.55], [r * 0.62, h], [0.008, h * 0.9]]
+        .map(([a, b]) => new THREE.Vector2(a, b)), WHEEL.seg);
       w.rotateZ(Math.PI / 2);
-      w.translate(x, WHEEL.r, z);
-      parts.push(w);
+      w.translate(x, r, z);
+      parts.push(paintBoard(w, (px, py, pz) => {
+        const d = Math.hypot(py - r, pz - z);
+        return d < r * 0.3 ? [...C.bearing, 0] : [...mul3(C.wheel, d < r * 0.8 ? 0.9 : 1), 0.25];
+      }));
     }
   }
-  return mergeGeometries(parts);
+  return parts;
 }
 
-function buildBoard(mats) {
+function buildBoard(mat) {
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';
-  for (const [name, geo] of [['deck', deckGeometry()], ['truck', truckGeometries()], ['wheel', wheelGeometry()]]) {
-    const mesh = new THREE.Mesh(geo, mats[name]);
-    mesh.name = 'board-' + name;
-    group.add(mesh);
-  }
+  const parts = [deckGeometry(), ...truckGeometries(), ...wheelGeometries()].map(g => (g.index ? g.toNonIndexed() : g));
+  const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
+  mesh.name = 'board';
+  group.add(mesh);
   return group;
 }
 
 const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 export function createRiderModel() {
-  const mats = materials();
+  const mats = { body: fabricMaterial(), board: fabricMaterial() };
   const group = new THREE.Group();          // pozycja i kierunek deski (yaw: nos na +z)
   group.name = 'rider';
   const tilt = new THREE.Group();           // przechył w skręcie, obrót całości w grindzie
   tilt.rotation.order = 'YXZ';
-  const board = buildBoard(mats);
+  const board = buildBoard(mats.board);
   const stance = new THREE.Group();         // ciało bokiem do kierunku jazdy
-  const body = buildBody(mats);
+  const body = buildBody(mats.body);
   stance.add(body.group);
   tilt.add(board, stance);
   group.add(tilt);
@@ -226,6 +579,10 @@ export function createRiderModel() {
     const g = o.geometry;
     stats.triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
   });
+
+  // Cień kontaktowy leży w świecie, nie w grupie ridera: scena dodaje model.shadow obok model.group.
+  const contact = createContactShadow();
+  const heading = { yaw: 0, grind: false };
 
   const B = body.bones;
   const v = { hip: { x: 0, y: 0, z: 0 }, ank: { x: 0, y: 0, z: 0 } };
@@ -268,6 +625,8 @@ export function createRiderModel() {
     const k = Number.isFinite(pose.carry) ? Math.max(0, Math.min(1, pose.carry)) : 0;
     const mix = (a, b) => a + (b - a) * k;
     tilt.rotation.set(0, grind ? pose.boardYaw : 0, pose.bodyRoll);
+    heading.yaw = group.rotation.y + (grind ? pose.boardYaw : 0);
+    heading.grind = grind;
     // przy niesieniu deska leży w poprzek na siedzisku ławki trzymanej przed riderem
     board.rotation.set(-pose.boardPitch, mix(grind ? 0 : pose.boardYaw, Math.PI / 2), pose.boardRoll);
     board.position.set(0, mix(boardLift(pose.boardPitch), CARRY.holdLift + BENCH_SEAT), mix(0, CARRY.holdDist));
@@ -282,11 +641,18 @@ export function createRiderModel() {
     B.head.rotation.set(-pose.torsoLean * 0.6, mix(s * 1.0 - pose.torsoTwist, 0), 0, 'YXZ');  // wzrok ku nosowi
     B.upperArmL.rotation.set(mix(0.1, CARRY_ARM.upper), 0, pose.armL);
     B.upperArmR.rotation.set(mix(0.1, CARRY_ARM.upper), 0, -pose.armR);
-    B.forearmL.rotation.set(mix(-0.35, CARRY_ARM.fore), 0, 0);
-    B.forearmR.rotation.set(mix(-0.35, CARRY_ARM.fore), 0, 0);
+    // im szerzej ramię, tym mocniej zgięty łokieć: ręce łapią równowagę, a nie sterczą prosto
+    const elbow = (arm) => -(ELBOW.rest + ELBOW.raise * Math.max(0, Math.min(1, (arm - ELBOW.from) / ELBOW.span)));
+    B.forearmL.rotation.set(mix(elbow(pose.armL), CARRY_ARM.fore), 0, 0);
+    B.forearmR.rotation.set(mix(elbow(pose.armR), CARRY_ARM.fore), 0, 0);
     placeLeg(pose, 1, s, pose.kneeL, B.thighL, B.shinL, B.footL);
     placeLeg(pose, -1, s, pose.kneeR, B.thighR, B.shinR, B.footR);
   }
 
-  return { group, apply, stats };
+  // Po apply: elipsa cienia na podłożu pod narysowanym położeniem ridera, wzdłuż deski.
+  function placeShadow(world) {
+    return contact.place(world, group.position.x, group.position.y, group.position.z, heading.yaw, heading.grind);
+  }
+
+  return { group, apply, stats, shadow: contact.mesh, placeShadow };
 }

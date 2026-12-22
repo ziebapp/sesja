@@ -7,7 +7,12 @@ import { zoneVisibility, distToRect, pointInPoly } from './zones.js';
 import { TREE_TRUNK, LAMP_R } from './world.js';
 import { Surface } from '../vehicles/params.js';
 import { fnv1a } from '../core/rng.js';
-import { SURFACE_COLORS, WINDOW, ROOF_COLORS, hexToRgb, srgbToLinear, glslVec3 } from '../scene/palette.js';
+import {
+  SURFACE_COLORS, WINDOW, ROOF_COLORS, FACADE, TREE, RAILING, PAINT, KERB, hexToRgb, srgbToLinear, glslVec3, sunDirection,
+} from '../scene/palette.js';
+import { bakeLightmap, LM } from '../scene/lightmap.js';
+import { roadMarkings } from '../scene/markings.js';
+import { GLSL_SHADE, shadeUniforms, patchShade, setLightmap } from '../scene/sun-shade.js';
 
 const EPS = 1e-9;
 const DROP = { run: 0.6 };                    // klin obniżenia 1:5 wsunięty w jezdnię
@@ -18,6 +23,8 @@ const PLANTER = { w: 1.2, h: 0.5, roundR: 1.0 };
 const LOOK = {
   roundSegs: 6, chimneySegs: 10, postR: 0.04, canopyPostR: 0.12, beam: 0.05, fencePost: 2.5, fenceBars: [0.12, 0.55, 0.95],
   canopyRoof: 0.12, gauge: 1.435, railStrip: 0.07, trackY: 0.02, coping: 0.02,
+  paintY: 0.002,                 // farba tuż nad jezdnią; głębię przesuwa shader (bez migotania)
+  panelGap: 0.06, handrailGap: 0.14,   // m: prześwit pod prętami balustrady
 };
 
 const hex = (h) => { const c = new THREE.Color().setHex(h); return [c.r, c.g, c.b]; };
@@ -27,12 +34,14 @@ const COL = {
   sheet: hex(0x858b90), rust: hex(0x8c4b2b), brick: hex(0x8e4f3c),
   canopyRoof: hex(0x6a7075), bankTop: hex(0x93908a), trunk: hex(0x5a4330), crown: hex(0x5e8540),
   lampPost: hex(0x34383c), lampHead: hex(0xffd59a), benchTop: hex(0x9a7043), benchSide: hex(0x5e4630),
+  rail: hex(RAILING.color), trunkBark: hex(TREE.trunk),
 };
 // Dachy ceglaste według `tint` (paleta złotej godziny).
 const ROOFS = ROOF_COLORS.map(hex);
 const darken = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 // Tynk budynków według `tint` (0..7).
-const PLASTER = [0xd9cbb0, 0xe3d6bd, 0xcfbfa4, 0xd8c6a0, 0xc9b9a7, 0xe0cdb5, 0xbfb6a6, 0xd5c2a9].map(hex);
+const PLASTER = FACADE.plaster.map(hex);
+const BRICK = FACADE.brick.map(hex);
 // mat (EDGE_MATERIALS) → grupa siatki i kolor
 const MAT_GROUP = ['steel', 'stone', 'wood', 'stone'];
 // Grupa kamienna (murki, donice, schody, banki) tylko przyjmuje cień: setki generowanych murków
@@ -63,7 +72,8 @@ class Buf {
     for (const [p, v] of [[a, va], [b, vb], [c, vc]]) {
       this.pos.push(p[0], p[1], p[2]);
       let o = 0;
-      this.layout.forEach(([, size], i) => { for (let k = 0; k < size; k++) this.attr[i].push(v[o++]); });
+      // brakujące wartości (np. sam kolor w siatce z dodatkowym atrybutem) dostają wartość domyślną układu
+      this.layout.forEach(([, size, dflt = 0], i) => { for (let k = 0; k < size; k++) this.attr[i].push(v[o++] ?? dflt); });
     }
     this.count++;
   }
@@ -196,9 +206,11 @@ function drawObject(obj, G) {
       break;
     }
     case 'rail': {
-      const b = LOOK.beam;
-      addBeam(G.steel, f.pt(0, obj.h, -obj.len / 2), f.pt(0, obj.h, obj.len / 2), b, COL.steel);
-      for (const lz of [-obj.len / 2 + b, obj.len / 2 - b]) { const q = f.pt(0, 0, lz); addPost(G.steel, q, obj.h, LOOK.postR, COL.steel); }
+      // czarna balustrada: górna rura (krawędź grindu bez zmian), słupki na końcach i panel prętów
+      const b = LOOK.beam, z0 = -obj.len / 2, z1 = obj.len / 2;
+      addBeam(G.steel, f.pt(0, obj.h, z0), f.pt(0, obj.h, z1), b, COL.rail);
+      for (const lz of [z0 + b, z1 - b]) { const q = f.pt(0, 0, lz); addPost(G.steel, q, obj.h, LOOK.postR, COL.rail); }
+      addPanel(G.steel, f.pt(0, obj.h, z0), f.pt(0, obj.h, z1), obj.h - LOOK.panelGap, obj.len);
       break;
     }
     case 'stairs': {
@@ -218,11 +230,13 @@ function drawObject(obj, G) {
       }
       for (const s of shapes.slice(2)) {
         if (s.kind === 'ramp') addRamp(g, g, s, y0, shared, col);
-        else addBox(G.steel, s, COL.steel);
+        else addBox(G.steel, s, COL.rail);
       }
       if (obj.handrail) {
         const lx = obj.w / 2 - STAIRS.handrailInset, run = obj.n * STAIRS.tread;
-        addBeam(G.steel, f.pt(lx, H + STAIRS.handrail, 0), f.pt(lx, STAIRS.handrail, run), LOOK.beam, COL.steel);
+        const a = f.pt(lx, H + STAIRS.handrail, 0), b = f.pt(lx, STAIRS.handrail, run);
+        addBeam(G.steel, a, b, LOOK.beam, COL.rail);
+        addPanel(G.steel, a, b, STAIRS.handrail - LOOK.handrailGap, run);
       }
       break;
     }
@@ -293,6 +307,18 @@ function drawObject(obj, G) {
         if (s.kind === 'ramp') addRamp(G.stone, G.stone, s, y0, shared, COL.concrete);
         else addBox(G.stone, s, COL.concrete);
       }
+  }
+}
+
+// Panel pionowych prętów pod poręczą a→b: dwa czworokąty (obie strony) o wysokości `drop` w dół od poręczy.
+// aPanel = (m wzdłuż w poziomie, m od góry, wysokość panelu); pręty i dolną listwę wycina shader stali.
+function addPanel(buf, a, b, drop, run) {
+  if (!(drop > 0.1)) return;
+  const a0 = [a[0], a[1] - drop, a[2]], b0 = [b[0], b[1] - drop, b[2]];
+  const n = [b[2] - a[2], 0, -(b[0] - a[0])];
+  const v = (u, t) => [...COL.rail, u, t, drop];
+  for (const side of [1, -1]) {
+    buf.quad(a, b, b0, a0, n.map((x) => x * side), v(0, 0), v(run, 0), v(run, drop), v(0, drop));
   }
 }
 
@@ -483,7 +509,7 @@ function makeSplitter(map, zoneOf, regions) {
 function buildGround(map, zoneOf, grounds, col, split) {
   const g = map.ground, kerbH = g.kerbH;
   const kerbById = new Map(g.kerbs.map((k) => [k.id, k]));
-  const gAttr = [0], colGround = [SURF_RASTER, KIND.GROUND], kerbAttr = [1];
+  const gAttr = [0], colGround = [SURF_RASTER, KIND.GROUND];
   // wielokąt z teksturą nawierzchni: do strefy (pocięty), w całości do kolizji
   const textured = (poly) => {
     for (let i = 1; i + 1 < poly.length; i++) col.tri(poly[0], poly[i], poly[i + 1], UP, colGround);
@@ -510,13 +536,16 @@ function buildGround(map, zoneOf, grounds, col, split) {
   // lica krawężników (odcinki poza obniżeniami), skierowane do jezdni (lewa strona kierunku obiegu)
   for (const k of kerbObjects(g)) {
     const p = k.pts, n = p.length / 2, segs = k.closed ? n : n - 1;
+    let u = 0;
     for (let i = 0; i < segs; i++) {
       const a = i * 2, b = ((i + 1) % n) * 2;
-      const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1];
+      const dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], len = Math.hypot(dx, dz);
       const want = [dz, 0, -dx];
       const q = [[p[a], 0, p[a + 1]], [p[b], 0, p[b + 1]], [p[b], kerbH, p[b + 1]], [p[a], kerbH, p[a + 1]]];
-      grounds[zoneOf((p[a] + p[b]) / 2, (p[a + 1] + p[b + 1]) / 2)].quad(...q, want, kerbAttr);
+      // aKind = (1, m wzdłuż krawężnika, 0 u dołu … 1 u góry lica)
+      grounds[zoneOf((p[a] + p[b]) / 2, (p[a + 1] + p[b + 1]) / 2)].quad(...q, want, [1, u, 0], [1, u + len, 0], [1, u + len, 1], [1, u, 1]);
       col.quad(...q, want, colGround);
+      u += len;
     }
   }
 
@@ -535,26 +564,42 @@ function buildGround(map, zoneOf, grounds, col, split) {
         textured([[ax, kerbH, az], [bx, kerbH, bz], [bx + lx, 0, bz + lz], [ax + lx, 0, az + lz]]);
         // boczne trójkąty klina tylko do rysowania
         const side = grounds[zoneOf(ax, az)];
-        if (i === 0) side.tri([ax, kerbH, az], [ax, 0, az], [ax + lx, 0, az + lz], [-(bx - ax), 0, -(bz - az)], kerbAttr);
-        if (i + 2 === pts.length) grounds[zoneOf(bx, bz)].tri([bx, kerbH, bz], [bx, 0, bz], [bx + lx, 0, bz + lz], [bx - ax, 0, bz - az], kerbAttr);
+        if (i === 0) side.tri([ax, kerbH, az], [ax, 0, az], [ax + lx, 0, az + lz], [-(bx - ax), 0, -(bz - az)], [1, 0.5, 1], [1, 0.5, 0], [1, 0.5, 0]);
+        if (i + 2 === pts.length) grounds[zoneOf(bx, bz)].tri([bx, kerbH, bz], [bx, 0, bz], [bx + lx, 0, bz + lz], [bx - ax, 0, bz - az], [1, 0.5, 1], [1, 0.5, 0], [1, 0.5, 0]);
       }
     }
   }
 }
 
+// Rodzaje budynków bez okien (ściany gospodarcze) i takie, które zawsze są z cegły.
+const UTILITY = new Set(['garage', 'shed', 'outbuilding', 'barn', 'warehouse', 'industrial', 'service', 'ruins', 'water_tower', 'transportation']);
+const ALWAYS_BRICK = new Set(['church', 'presbytery', 'industrial', 'warehouse', 'water_tower', 'ruins']);
+const FLAT_ROOF = new Set(['apartments', 'retail', 'office', 'school', 'public', 'government', ...UTILITY]);
+const ROOF_FLAT = [0x6b6763, 0x5e5d5c, 0x77726c].map(hex);
+
+// Wygląd budynku ze stałego hasha jego id: materiał ściany, parter z witrynami, kolor ściany i dachu.
+export function facadeStyle(b) {
+  const hsh = fnv1a(`fasada:${b.id}`) >>> 0;
+  const r = (shift) => ((hsh >>> shift) % 1024) / 1024;
+  const t = ((b.tint ?? 0) % 48 + 48) % 48;
+  const brick = ALWAYS_BRICK.has(b.kind) || (!UTILITY.has(b.kind) && r(0) < FACADE.brickShare);
+  const kind = UTILITY.has(b.kind) ? 3 : (b.kind === 'retail' || (b.h >= 7 && r(10) < 0.3)) ? 2 : 1;
+  const wall = brick ? BRICK[t % BRICK.length] : PLASTER[t % PLASTER.length];
+  const tone = 0.88 + 0.24 * r(20);
+  const roof = (FLAT_ROOF.has(b.kind) || b.h > 14 ? ROOF_FLAT[t % ROOF_FLAT.length] : ROOFS[t % ROOFS.length]).map((c) => c * tone);
+  return { brick, kind, wall, roof, seed: r(5) };
+}
+
 function buildBuildings(map, zoneOf, bufs, col) {
   for (const b of map.buildings) {
     const id = zoneOf(...centroid(b.outer)), buf = bufs[id];
-    const tint = PLASTER[((b.tint ?? 0) % PLASTER.length + PLASTER.length) % PLASTER.length];
-    const flag = b.kind === 'retail' ? 2 : 1;
-    const roof = ROOFS[((b.tint ?? 0) % ROOFS.length + ROOFS.length) % ROOFS.length];
+    const st = facadeStyle(b), mat = st.brick ? 1 : 0;
     const rings = [[b.outer, 1], ...(b.holes || []).map((h) => [h, -1])];
     for (const [ring, dir] of rings) {
       const n = ring.length / 2;
       let area = 0;
       for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1]; }
       const sgn = Math.sign(area) * dir;
-      let u = 0;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
@@ -562,15 +607,15 @@ function buildBuildings(map, zoneOf, bufs, col) {
         if (!(len > EPS)) continue;
         const want = [(bz - az) * sgn, 0, -(bx - ax) * sgn];
         const A = [ax, 0, az], B = [bx, 0, bz], Bt = [bx, b.h, bz], At = [ax, b.h, az];
-        const va = (uu, vv) => [...tint, uu, vv, flag];
-        buf.quad(A, B, Bt, At, want, va(u, 0), va(u + len, 0), va(u + len, b.h), va(u, b.h));
+        // aBld = (m wzdłuż tej ściany, m nad ziemią, długość ściany, wysokość budynku); aBld2 = (rodzaj, cegła, los)
+        const va = (uu, vv) => [...st.wall, uu, vv, len, b.h, st.kind, mat, st.seed];
+        buf.quad(A, B, Bt, At, want, va(0, 0), va(len, 0), va(len, b.h), va(0, b.h));
         col.quad(A, B, Bt, At, want, [SURF_RASTER, KIND.BUILDING]);
-        u += len;
       }
     }
     for (const t of triangulate(b.outer, b.holes || [])) {
       const [p0, p1, p2] = t.map(([x, z]) => [x, b.h, z]);
-      buf.tri(p0, p1, p2, UP, [...roof, 0, 0, 0]);
+      buf.tri(p0, p1, p2, UP, [...st.roof, 0, 0, 0, b.h, 0, mat, st.seed]);
       col.tri(p0, p1, p2, UP, [SURF_RASTER, KIND.BUILDING]);
     }
   }
@@ -578,17 +623,47 @@ function buildBuildings(map, zoneOf, bufs, col) {
 
 // --- jednostkowe geometrie instancji --------------------------------------------------------
 
+// Drzewo jednostkowe (skalowane instancją: crownR, h, crownR): pień i korona z trzech nieregularnych brył.
+// Normalne gładkie (od środka bryły), kolor: jaśniej u góry, ciemniej od spodu. 44 trójkąty.
+export const TREE_GEO = { triangles: 44 };
 function treeGeometry() {
-  const buf = new Buf([['color', 3]]);
-  const r = TREE_TRUNK, trunkTop = 0.45;
-  addCylinder(buf, 0, 0, 0, r, r * 0.8, trunkTop, 3, COL.trunk, null);
-  const eq = 0.62, lo = [0, 0.28, 0], hi = [0, 1, 0], segs = 3;
-  const ring = Array.from({ length: segs }, (_, i) => { const a = 2 * Math.PI * i / segs + Math.PI / 4; return [Math.sin(a), eq, Math.cos(a)]; });
+  // aLeaf: 1 na koronie (bierze kolor instancji i plamy liści), 0 na pniu
+  const buf = new Buf([['color', 3], ['normal', 3], ['aLeaf', 1]]);
+  const r = TREE_TRUNK, trunkTop = 0.5, segs = 4;
   for (let i = 0; i < segs; i++) {
-    const a = ring[i], b = ring[(i + 1) % segs], mid = [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2];
-    buf.tri(a, b, hi, [mid[0], 0.6, mid[2]], COL.crown);
-    buf.tri(a, b, lo, [mid[0], -0.6, mid[2]], darken(COL.crown, 0.75));
+    const a0 = 2 * Math.PI * i / segs, a1 = 2 * Math.PI * (i + 1) / segs;
+    const p = (rr, y, a) => [rr * Math.sin(a), y, rr * Math.cos(a)];
+    const n0 = [Math.sin(a0), 0, Math.cos(a0)], n1 = [Math.sin(a1), 0, Math.cos(a1)];
+    const v = (n, k) => [...darken(COL.trunkBark, k), ...n];
+    buf.quad(p(r, 0, a0), p(r, 0, a1), p(r * 0.6, trunkTop, a1), p(r * 0.6, trunkTop, a0),
+      [Math.sin((a0 + a1) / 2), 0, Math.cos((a0 + a1) / 2)], v(n0, 0.8), v(n1, 0.8), v(n1, 1.1), v(n0, 1.1));
   }
+  const white = [1, 1, 1];
+  // bryła: wierzchołki na elipsoidzie (c, rad) poruszone stałym szumem
+  const blob = (c, rad, verts, faces, salt) => {
+    const P = verts.map((d, i) => {
+      const l = Math.hypot(...d), k = 0.82 + 0.36 * ((fnv1a(`korona:${salt}:${i}`) >>> 0) % 1000) / 1000;
+      return [c[0] + d[0] / l * rad[0] * k, c[1] + d[1] / l * rad[1] * k, c[2] + d[2] / l * rad[2] * k];
+    });
+    const attr = (q) => {
+      const n = [(q[0] - c[0]) / rad[0], (q[1] - c[1]) / rad[1] * 0.8 + 0.15, (q[2] - c[2]) / rad[2]];
+      const l = Math.hypot(...n) || 1, t = (q[1] - c[1]) / rad[1];
+      return [...darken(white, 0.78 + 0.3 * Math.max(-1, Math.min(1, t))), n[0] / l, n[1] / l, n[2] / l, 1];
+    };
+    for (const [i, j, k] of faces) {
+      const m = [(P[i][0] + P[j][0] + P[k][0]) / 3 - c[0], (P[i][1] + P[j][1] + P[k][1]) / 3 - c[1], (P[i][2] + P[j][2] + P[k][2]) / 3 - c[2]];
+      buf.tri(P[i], P[j], P[k], m, attr(P[i]), attr(P[j]), attr(P[k]));
+    }
+  };
+  const t = (1 + Math.sqrt(5)) / 2;
+  const ICO = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]];
+  const ICO_F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const OCT = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const OCT_F = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [0, 4, 3], [4, 1, 3], [1, 5, 3], [5, 0, 3]];
+  blob([0, 0.68, 0], [0.92, 0.33, 0.92], ICO, ICO_F, 'a');
+  blob([0.5, 0.5, 0.22], [0.58, 0.2, 0.58], OCT, OCT_F, 'b');
+  blob([-0.42, 0.55, -0.38], [0.55, 0.19, 0.55], OCT, OCT_F, 'c');
   return buf.geometry();
 }
 
@@ -628,42 +703,120 @@ float sesjaSeam(vec2 p, float w, float fw) {
 float sesjaFade(float fw) { return 1.0 - smoothstep(0.3, 0.8, fw); }
 `;
 
+const sv3 = (rgb) => glslVec3(rgb);
 // Kolory w sRGB, zamieniane na liniowe na końcu.
 const GLSL_GROUND = `
 uniform sampler2D uSurf;
 uniform vec2 uTexMin;
 uniform vec2 uTexSize;
 uniform float uCell;
-varying vec2 vXZ;
-varying float vKind;
+varying vec3 vSesjaW;
+varying vec3 vKind;
+float sesjaSun = 1.0;
 ${GLSL_NOISE}
+${GLSL_SHADE}
 ${SURFACE_COLORS.map((c, i) => `const vec3 SURF_C${i} = ${glslVec3(c)};`).join('\n')}
 int sesjaSurfAt(vec2 xz) {
   vec2 uv = (xz - uTexMin) / uTexSize;
   return int(texture2D(uSurf, uv).r * 255.0 + 0.5);
 }
+// Nawierzchnia z czterech sąsiednich komórek rastra: wygrywa ta o największej wadze dwuliniowej,
+// więc skośna granica idzie gładko zamiast schodkami komórek.
+int sesjaSurfSmooth(vec2 xz) {
+  vec2 g = (xz - uTexMin) / uCell - 0.5; vec2 f = fract(g);
+  vec2 b = uTexMin + (floor(g) + 0.5) * uCell;
+  int s00 = sesjaSurfAt(b), s10 = sesjaSurfAt(b + vec2(uCell, 0.0)), s01 = sesjaSurfAt(b + vec2(0.0, uCell)), s11 = sesjaSurfAt(b + vec2(uCell));
+  if (s00 == s10 && s00 == s01 && s00 == s11) return s00;
+  float w00 = (1.0 - f.x) * (1.0 - f.y), w10 = f.x * (1.0 - f.y), w01 = (1.0 - f.x) * f.y, w11 = f.x * f.y;
+  float a00 = w00 + (s10 == s00 ? w10 : 0.0) + (s01 == s00 ? w01 : 0.0) + (s11 == s00 ? w11 : 0.0);
+  float a10 = w10 + (s00 == s10 ? w00 : 0.0) + (s01 == s10 ? w01 : 0.0) + (s11 == s10 ? w11 : 0.0);
+  float a01 = w01 + (s00 == s01 ? w00 : 0.0) + (s10 == s01 ? w10 : 0.0) + (s11 == s01 ? w11 : 0.0);
+  float a11 = w11 + (s00 == s11 ? w00 : 0.0) + (s10 == s11 ? w10 : 0.0) + (s01 == s11 ? w01 : 0.0);
+  int s = s00; float a = a00;
+  if (a10 > a) { a = a10; s = s10; }
+  if (a01 > a) { a = a01; s = s01; }
+  if (a11 > a) { s = s11; }
+  return s;
+}
+// Asfalt: ziarno kruszywa, duże plamy, łaty świeższej masy z ciemną spoiną, spękania zalane smołą,
+// ciemniejsze pasy kół i brud przy krawężniku (kd: m od krawężnika, tylko na jezdni), studzienki.
+vec3 sesjaAsphalt(vec2 xz, float mpp, float kd, float road) {
+  float fine = mix(0.5, sesjaH21(floor(xz * 70.0)), sesjaFade(mpp * 70.0));
+  float grain = mix(0.5, sesjaNoise(xz * 16.0), sesjaFade(mpp * 16.0));
+  float cloud = 0.6 * sesjaNoise(xz * 0.31) + 0.4 * sesjaNoise(xz * 1.2 + 7.0);
+  vec3 c = SURF_C0 * (0.78 + 0.20 * fine + 0.12 * grain + 0.18 * cloud);
+  float near = 1.0 - smoothstep(0.03, 0.12, mpp);
+  // łaty w komórkach 7 × 5 m (układ obrócony, żeby nie leżały równo z ulicami)
+  vec2 q = mat2(0.9553, 0.2955, -0.2955, 0.9553) * xz;
+  vec2 pc = q / vec2(7.0, 5.0); vec2 pi = floor(pc), pf = fract(pc);
+  float ph = sesjaH21(pi + 3.1);
+  if (ph < 0.34) {
+    vec2 lo = vec2(0.08 + 0.3 * sesjaH21(pi + 1.7), 0.1 + 0.3 * sesjaH21(pi + 5.3));
+    vec2 hi = lo + vec2(0.22 + 0.36 * sesjaH21(pi + 9.1), 0.2 + 0.36 * sesjaH21(pi + 2.9));
+    vec2 e = min(pf - lo, hi - pf) * vec2(7.0, 5.0);
+    float m = min(e.x, e.y);
+    float tone = ph < 0.2 ? 0.84 + 0.4 * ph : 1.07;
+    c = mix(c, c * tone, smoothstep(-mpp, 0.02 + mpp, m));
+    c *= 1.0 - 0.45 * near * (1.0 - smoothstep(0.015, 0.045 + mpp, abs(m)));
+  }
+  // spękania: cienkie izolinie rozciągniętego szumu (długie, poszarpane rysy), tylko miejscami
+  float cn = sesjaNoise(q * vec2(0.16, 0.7) + 11.0 + 0.05 * sesjaNoise(xz * 9.0));
+  float crack = (1.0 - smoothstep(0.0003, 0.0009 + 0.05 * mpp, abs(cn - 0.5))) * smoothstep(0.5, 0.62, sesjaNoise(xz * 0.07 + 3.0));
+  c *= 1.0 - 0.36 * near * crack;
+  if (road > 0.5) {
+    float t1 = (kd - 1.25) / 0.38, t2 = (kd - 2.8) / 0.38;
+    float band = exp(-t1 * t1) + exp(-t2 * t2);
+    c *= 1.0 - 0.13 * band * (0.55 + 0.45 * sesjaNoise(xz * 0.22 + 31.0));
+    c *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.5, kd)) * (0.6 + 0.4 * sesjaNoise(xz * 1.7));
+    // studzienki: żeliwny krąg w co którejś komórce 19 m
+    vec2 mc = floor(xz / 19.0); float mh = sesjaH21(mc + 77.7);
+    if (mh < 0.3 && kd > 1.6) {
+      vec2 mo = (mc + 0.25 + 0.5 * vec2(sesjaH21(mc + 12.3), sesjaH21(mc + 45.6))) * 19.0;
+      float r = distance(xz, mo);
+      float cover = 1.0 - smoothstep(0.31, 0.33 + mpp, r);
+      float ring = smoothstep(0.26, 0.28, r) + 0.5 * step(0.5, fract(r * 14.0)) * near;
+      c = mix(c, vec3(0.2, 0.2, 0.21) * (0.8 + 0.3 * ring), cover);
+    }
+  }
+  return c;
+}
 // mpp: metry na piksel (liczone poza rozgałęzieniami, fwidth wymaga jednolitego przepływu).
-vec3 sesjaSurfColor(int s, vec2 xz, float mpp) {
-  if (s == 0) return SURF_C0 * (0.9 + 0.14 * mix(0.5, sesjaNoise(xz * 5.0), sesjaFade(mpp * 5.0)) + 0.06 * sesjaNoise(xz * 0.4));
+vec3 sesjaSurfColor(int s, vec2 xz, float mpp, float kd, float road) {
+  if (s == 0) return sesjaAsphalt(xz, mpp, kd, road);
   if (s == 1) {
-    vec2 p = xz / 0.6; float fw = mpp / 0.6;
-    return SURF_C1 * (0.92 + 0.1 * mix(0.5, sesjaH21(floor(p)), sesjaFade(fw))) * (1.0 - 0.35 * sesjaSeam(p, 0.03, fw));
+    // płyty betonowe 0,5 m: ton na płytę, fuga, co któraś płyta ciemniejsza albo pęknięta
+    vec2 p = xz / 0.5; float fw = mpp / 0.5; vec2 id = floor(p);
+    float t = mix(0.5, sesjaH21(id), sesjaFade(fw));
+    float odd = step(0.9, sesjaH21(id + 4.4)) * sesjaFade(fw);
+    return SURF_C1 * (0.88 + 0.14 * t - 0.12 * odd + 0.05 * mix(0.5, sesjaNoise(xz * 22.0), sesjaFade(mpp * 22.0)))
+      * (1.0 - 0.42 * sesjaSeam(p, 0.025, fw));
   }
   if (s == 2) {
-    vec2 p = xz / vec2(0.2, 0.1); p.x += 0.5 * mod(floor(p.y), 2.0); float fw = mpp / 0.1;
-    return SURF_C2 * (0.88 + 0.16 * mix(0.5, sesjaH21(floor(p)), sesjaFade(fw))) * (1.0 - 0.4 * sesjaSeam(p, 0.07, fw));
+    vec2 p = xz / vec2(0.2, 0.1); p.x += 0.5 * mod(floor(p.y), 2.0); float fw = mpp / 0.1; vec2 id = floor(p);
+    float t = mix(0.5, sesjaH21(id), sesjaFade(fw));
+    vec3 tone = mix(SURF_C2, SURF_C2.bgr * vec3(1.15, 1.0, 0.95), 0.35 * step(0.7, sesjaH21(id + 8.8)) * sesjaFade(fw));
+    return tone * (0.84 + 0.22 * t) * (1.0 - 0.45 * sesjaSeam(p, 0.07, fw));
   }
   if (s == 3) {
     vec2 p = xz / 0.12; p.x += 0.5 * mod(floor(p.y), 2.0); float fw = mpp / 0.12;
-    return SURF_C3 * (0.8 + 0.3 * mix(0.5, sesjaH21(floor(p)), sesjaFade(fw))) * (1.0 - 0.45 * sesjaSeam(p, 0.12, fw));
+    return SURF_C3 * (0.78 + 0.32 * mix(0.5, sesjaH21(floor(p)), sesjaFade(fw))) * (1.0 - 0.5 * sesjaSeam(p, 0.12, fw));
   }
   if (s == 4) {
     vec2 p = xz / 0.16; float d = length(fract(p) - 0.5); float k = sesjaFade(mpp / 0.16);
-    return SURF_C4 * (0.8 + 0.3 * mix(0.5, sesjaH21(floor(p)), k)) * (1.0 - 0.6 * k * smoothstep(0.32, 0.5, d));
+    return SURF_C4 * (0.78 + 0.32 * mix(0.5, sesjaH21(floor(p)), k)) * (1.0 - 0.6 * k * smoothstep(0.32, 0.5, d));
   }
-  if (s == 5) return SURF_C5 * (0.9 + 0.12 * mix(0.5, sesjaNoise(xz * 3.0), sesjaFade(mpp * 3.0)) + 0.08 * mix(0.5, sesjaNoise(xz * 12.0), sesjaFade(mpp * 12.0)));
-  if (s == 6) return SURF_C6 * (0.8 + 0.35 * sesjaNoise(xz * 2.0) + 0.1 * mix(0.5, sesjaNoise(xz * 9.0), sesjaFade(mpp * 9.0)));
-  if (s == 7) return SURF_C7 * (1.0 - 0.3 * sesjaSeam(xz / 0.32, 0.04, mpp / 0.32));
+  if (s == 5) {
+    // podwórko: ubity żwir — drobne ziarno, kamyki i łagodne plamy
+    float fine = mix(0.5, sesjaH21(floor(xz * 55.0)), sesjaFade(mpp * 55.0));
+    float peb = mix(0.5, sesjaNoise(xz * 11.0), sesjaFade(mpp * 11.0));
+    return SURF_C5 * (0.8 + 0.2 * fine + 0.14 * peb + 0.08 * sesjaNoise(xz * 0.5));
+  }
+  if (s == 6) {
+    float tuft = mix(0.5, sesjaH21(floor(xz * 28.0)), sesjaFade(mpp * 28.0));
+    vec3 g = mix(SURF_C6, SURF_C6 * vec3(1.22, 1.08, 0.8), smoothstep(0.4, 0.9, sesjaNoise(xz * 0.35 + 5.0)));
+    return g * (0.72 + 0.3 * sesjaNoise(xz * 1.6) + 0.22 * tuft);
+  }
+  if (s == 7) return SURF_C7 * (0.94 + 0.08 * sesjaNoise(xz * 9.0)) * (1.0 - 0.3 * sesjaSeam(xz / 0.32, 0.04, mpp / 0.32));
   if (s == 8) return SURF_C8 * (0.9 + 0.15 * sesjaNoise(xz * 0.8));
   if (s == 9) {
     vec2 p = xz / vec2(1.25, 2.5);
@@ -672,17 +825,47 @@ vec3 sesjaSurfColor(int s, vec2 xz, float mpp) {
   }
   return vec3(0.4);
 }
-vec3 sesjaGround(vec2 xz, float kind) {
+vec3 sesjaGround(vec3 wp, vec3 kindUv) {
+  vec2 xz = wp.xz;
+  float kind = kindUv.x;
   vec3 c;
   float mpp = max(length(fwidth(xz)), 1e-4);
-  if (kind > 1.5) c = vec3(0.42, 0.43, 0.45) * (0.85 + 0.2 * sesjaNoise(xz * 3.0));
-  else if (kind > 0.5) c = vec3(0.74, 0.72, 0.68) * (0.9 + 0.12 * sesjaNoise(xz * 8.0));
-  else {
-    float h = 0.5 * uCell;
-    int a = sesjaSurfAt(xz + vec2(-h, -h)), b = sesjaSurfAt(xz + vec2(h, -h));
-    int d = sesjaSurfAt(xz + vec2(-h, h)), e = sesjaSurfAt(xz + vec2(h, h));
-    c = sesjaSurfColor(a, xz, mpp);
-    if (a != b || a != d || a != e) c = 0.25 * (c + sesjaSurfColor(b, xz, mpp) + sesjaSurfColor(d, xz, mpp) + sesjaSurfColor(e, xz, mpp));
+  vec4 lm = sesjaLm(xz);
+  float kd = lm.a * ${(2 * LM.kerbRange).toFixed(1)} - ${LM.kerbRange.toFixed(1)};
+  float road = step(wp.y, 0.06);
+  sesjaSun = sesjaSunGround(lm, xz, mpp);
+  if (kind > 2.5) {
+    // farba: biała, starta ziarnem asfaltu i plamami, miękka krawędź
+    vec3 a = sesjaAsphalt(xz, mpp, 9.0, 0.0);
+    float wear = smoothstep(0.2, 0.55, 0.65 * sesjaNoise(xz * 2.3) + 0.35 * mix(0.5, sesjaH21(floor(xz * 45.0)), sesjaFade(mpp * 45.0)));
+    float edge = smoothstep(0.0, 0.12, kindUv.z) * smoothstep(0.0, 0.12, 1.0 - kindUv.z);
+    c = mix(a, ${sv3(PAINT)} * (0.9 + 0.1 * sesjaNoise(xz * 5.0)), (0.5 + 0.45 * wear) * edge);
+  } else if (kind > 1.5) c = vec3(0.42, 0.43, 0.45) * (0.85 + 0.2 * sesjaNoise(xz * 3.0));
+  else if (kind > 0.5) {
+    // lico krawężnika: elementy co 1 m, ciemniejsza górna krawędź i brud u dołu
+    float u = kindUv.y, v = kindUv.z;
+    float joint = 1.0 - smoothstep(0.006, 0.012 + mpp, abs(fract(u) - 0.5) - 0.488 + 0.012);
+    c = ${sv3(KERB.face)} * (0.9 + 0.12 * sesjaNoise(vec2(u * 6.0, v * 5.0)) + 0.06 * sesjaH21(vec2(floor(u), 3.0)));
+    c *= 1.0 - 0.3 * joint * sesjaFade(mpp * 4.0);
+    c *= 1.0 - 0.28 * smoothstep(0.78, 0.96, v) - 0.2 * (1.0 - smoothstep(0.0, 0.3, v));
+  } else {
+    int s = sesjaSurfSmooth(xz);
+    // przy krawężniku granica nawierzchni trzyma się krawężnika: jezdnia szuka asfaltu, blok — nie-asfaltu
+    if (abs(kd) < 0.5 && (road > 0.5) != (s == 0)) {
+      for (int i = 0; i < 4; i++) {
+        vec2 o = vec2(i == 0 || i == 3 ? -0.3 : 0.3, i < 2 ? -0.3 : 0.3);
+        int t = sesjaSurfAt(xz + o);
+        if ((road > 0.5) == (t == 0)) { s = t; break; }
+      }
+    }
+    c = sesjaSurfColor(s, xz, mpp, kd, road);
+    if (road < 0.5 && s != 6 && s != 9) {
+      // wierzch krawężnika: pas betonu ${KERB.width} m od krawędzi bloku, z fugą od strony chodnika
+      float k = smoothstep(-${KERB.width.toFixed(2)} - mpp * 0.5, -${KERB.width.toFixed(2)} + mpp * 0.5, kd);
+      vec3 top = ${sv3(KERB.top)} * (0.92 + 0.1 * sesjaNoise(xz * 9.0));
+      c = mix(c, top, k);
+      c *= 1.0 - 0.3 * sesjaFade(mpp * 5.0) * (1.0 - smoothstep(0.008, 0.02 + mpp, abs(kd + ${KERB.width.toFixed(2)})));
+    }
   }
   return pow(c, vec3(2.2));
 }
@@ -693,48 +876,170 @@ function groundMaterial(tex, rect, cell) {
   m.userData.surfaceTexture = tex;
   m.customProgramCacheKey = () => 'sesja-ground';
   m.onBeforeCompile = (shader) => {
+    shadeUniforms(shader);
     shader.uniforms.uSurf = { value: tex };
     shader.uniforms.uTexMin = { value: new THREE.Vector2(rect[0], rect[1]) };
     shader.uniforms.uTexSize = { value: new THREE.Vector2(rect[2] - rect[0], rect[3] - rect[1]) };
     shader.uniforms.uCell = { value: cell };
-    shader.vertexShader = 'attribute float aKind;\nvarying vec2 vXZ;\nvarying float vKind;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nvXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvKind = aKind;');
+    // farba i tory (kind ≥ 2) leżą tuż nad jezdnią: głębia jak 4 cm bliżej kamery, bez migotania z asfaltem
+    shader.vertexShader = 'attribute vec3 aKind;\nvarying vec3 vSesjaW;\nvarying vec3 vKind;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `#include <project_vertex>
+      vSesjaW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vKind = aKind;
+      if (aKind.x > 1.5) {
+        vec4 sesjaNearer = projectionMatrix * vec4(mvPosition.xy, mvPosition.z + 0.04, 1.0);
+        gl_Position.z = sesjaNearer.z * gl_Position.w / sesjaNearer.w;
+      }`);
     shader.fragmentShader = GLSL_GROUND + shader.fragmentShader.replace(
-      'vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( diffuse * sesjaGround(vXZ, vKind), opacity );');
+      'vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( diffuse * sesjaGround(vSesjaW, vKind), opacity );').replace(
+      '#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= sesjaSun;');
   };
   return m;
 }
 
-// Okna w shaderze: przęsło 2,6 m, kondygnacja 3,2 m, okno 1,2 × 1,5, cokół 0..0,5, witryny 0,6..2,8 (retail).
-// Szyba: ciemny kolor rozproszony plus emisja = odbicie nieba (u dołu ciepły horyzont, u góry błękit);
-// część okien (los na okno) świeci ciepło od środka. Emisja trafia do totalEmissiveRadiance.
+// Fasady w shaderze, bez modelowania okien. Ściana zna swoją długość, więc przęsła dzielą ją równo
+// (okno nigdy nie jest przecięte narożnikiem). Materiał z hasha id budynku: cegła wozówkowa z fugą albo tynk.
+// Parter: cokół, witryny z szyldem (kind 2) albo okna i drzwi; wyżej okna z ramą, parapetem i szprosami,
+// gzyms międzypiętrowy i wieńczący. Szyba: ciemny kolor rozproszony plus emisja = odbicie nieba;
+// część okien świeci ciepło od środka. Kolory stałych w przestrzeni liniowej.
 const linVec3 = (h) => glslVec3(hexToRgb(h).map(srgbToLinear));
 const GLSL_BUILDING = `
-varying vec3 vBld;
+varying vec4 vBld;
+varying vec3 vBld2;
+varying vec3 vSesjaW;
 vec3 sesjaEmit = vec3(0.0);
 ${GLSL_NOISE}
-vec3 sesjaGlass(vec2 cell, float t) {
+${GLSL_SHADE}
+const vec3 F_TRIM = ${linVec3(FACADE.trim)};
+const vec3 F_DARK = ${linVec3(FACADE.frameDark)};
+const vec3 F_MORTAR = ${linVec3(FACADE.mortar)};
+const vec3 F_PLINTH = ${linVec3(FACADE.plinth)};
+const vec3 F_DOOR = ${linVec3(FACADE.door)};
+vec3 sesjaFascia(float h) {
+  ${FACADE.fascia.map((c, i) => `if (h < ${((i + 1) / FACADE.fascia.length).toFixed(3)}) return ${linVec3(c)};`).join('\n  ')}
+  return F_DARK;
+}
+// Szyba okna: cell = los okna, t = 0 u dołu … 1 u góry, shade = 1 w cieniu wnęki (bez odbicia).
+vec3 sesjaGlass(vec2 cell, float t, float shade) {
   float r = sesjaH21(cell);
-  vec3 refl = mix(${linVec3(WINDOW.reflectLow)}, ${linVec3(WINDOW.reflectHigh)}, clamp(t * 0.8 + 0.4 * r - 0.1, 0.0, 1.0));
-  sesjaEmit = refl * ${WINDOW.reflect.toFixed(3)} * (0.75 + 0.5 * sesjaH21(cell + 7.3));
-  if (sesjaH21(cell + 19.1) < ${WINDOW.litShare.toFixed(3)}) sesjaEmit += ${linVec3(WINDOW.lit)} * ${WINDOW.litStrength.toFixed(3)} * (0.7 + 0.3 * r);
+  vec3 refl = mix(${linVec3(WINDOW.reflectLow)}, ${linVec3(WINDOW.reflectHigh)}, clamp(t * 0.9 + 0.3 * r - 0.05, 0.0, 1.0));
+  sesjaEmit = refl * ${WINDOW.reflect.toFixed(3)} * (0.7 + 0.5 * sesjaH21(cell + 7.3)) * (1.0 - 0.75 * shade);
+  if (sesjaH21(cell + 19.1) < ${WINDOW.litShare.toFixed(3)}) sesjaEmit += ${linVec3(WINDOW.lit)} * ${WINDOW.litStrength.toFixed(3)} * (0.7 + 0.3 * r) * (1.0 - 0.5 * shade);
   return ${linVec3(WINDOW.glass)};
 }
-vec3 sesjaFacade(vec3 base, vec3 b) {
-  if (b.z < 0.5) return base;
-  float u = b.x, v = b.y;
-  if (v < 0.5) return base * 0.62;
-  float bay = fract(u / 2.6) * 2.6 - 1.3;
-  vec2 cell = vec2(floor(u / 2.6), floor(v / 3.2));
-  vec3 frame = base * 0.78;
-  if (b.z > 1.5 && v >= 0.6 && v <= 2.8) {
-    if (abs(bay) < 1.12) return sesjaGlass(cell + 101.0, (v - 0.6) / 2.2);
-    return frame;
+// Okno w przęśle: x od osi przęsła, y od dołu otworu; hw, hh: pół szerokości i wysokość otworu.
+// Zwraca true i kolor, gdy punkt leży w ramie, na parapecie albo na szybie.
+bool sesjaWindow(float x, float y, float hw, float hh, vec2 cell, bool darkFrame, out vec3 col) {
+  float ax = abs(x);
+  if (y > -0.1 && y < 0.0 && ax < hw + 0.12) { col = F_TRIM * (y > -0.03 ? 0.78 : 1.0); return true; }   // parapet
+  if (ax > hw || y < 0.0 || y > hh) return false;
+  vec3 frame = darkFrame ? F_DARK : F_TRIM;
+  float fr = 0.06;
+  if (ax > hw - fr || y < fr || y > hh - fr) { col = frame; return true; }
+  if (ax < 0.022 || abs(y - hh * 0.68) < 0.022) { col = frame * 0.92; return true; }                    // szprosy
+  // cień wnęki: pasek pod nadprożem i przy jednej krawędzi
+  float shade = max(1.0 - smoothstep(0.0, 0.14, hh - fr - y), 1.0 - smoothstep(0.0, 0.09, x + hw - fr));
+  float blind = sesjaH21(cell + 3.7);
+  if (blind < 0.16 && y > hh * (0.35 + 0.4 * sesjaH21(cell + 5.1))) { col = F_TRIM * (0.8 - 0.35 * shade); return true; }  // roleta
+  col = sesjaGlass(cell, y / hh, shade);
+  return true;
+}
+vec3 sesjaWall(vec3 base, float u, float v, float seed, bool brick, float mpp) {
+  if (brick) {
+    vec2 p = vec2(u / 0.26, v / 0.085); p.x += 0.5 * mod(floor(p.y), 2.0);
+    float k = sesjaFade(mpp / 0.085);
+    vec2 d = min(fract(p), 1.0 - fract(p)) * vec2(0.26, 0.085);
+    float seam = (1.0 - smoothstep(0.004, 0.007 + mpp, min(d.x, d.y))) * (1.0 - smoothstep(0.012, 0.04, mpp));
+    float tone = mix(0.5, sesjaH21(floor(p) + seed * 31.0), k);
+    vec3 c = base * (0.74 + 0.5 * tone) * (0.92 + 0.14 * sesjaNoise(vec2(u, v) * 0.6 + seed * 9.0));
+    return mix(c, F_MORTAR, max(0.8 * seam, 0.12 * smoothstep(0.012, 0.04, mpp)));
   }
-  float st = mod(v, 3.2);
-  if (abs(bay) < 0.6 && st >= 0.9 && st <= 2.4) return sesjaGlass(cell, (st - 0.9) / 1.5);
-  if (abs(bay) < 0.68 && st >= 0.84 && st <= 2.46) return frame;
-  return base * (0.95 + 0.08 * sesjaNoise(vec2(u, v) * 1.5));
+  float stain = sesjaNoise(vec2(u * 2.2 + seed * 13.0, v * 0.22));
+  return base * (0.93 + 0.08 * sesjaNoise(vec2(u, v) * 1.4 + seed * 17.0)) * (1.0 - 0.1 * smoothstep(0.55, 0.9, stain));
+}
+vec3 sesjaFacade(vec3 base, vec4 b, vec3 k, vec3 wp) {
+  float kind = k.x, seed = k.z; bool brick = k.y > 0.5;
+  float mpp = max(length(fwidth(b.xy)), 1e-4);                          // przed rozgałęzieniami
+  if (kind < 0.5) {
+    // dach: pasy pokrycia i zacieki
+    float row = 1.0 - smoothstep(0.02, 0.06, abs(fract((wp.x * 0.8 + wp.z * 0.6) / 0.9) - 0.5) * 0.9);
+    return base * (0.9 + 0.14 * sesjaNoise(wp.xz * 0.7 + seed * 5.0)) * (1.0 - 0.12 * row);
+  }
+  float u = b.x, v = b.y, L = b.z, H = b.w;
+  vec3 wall = sesjaWall(base, u, v, seed, brick, mpp);
+  wall *= 1.0 - 0.14 * (1.0 - smoothstep(0.3, 2.2, v));                 // brud przy ziemi
+  // cokół
+  if (v < 0.5) {
+    float j = 1.0 - smoothstep(0.008, 0.016 + mpp, abs(fract(u / 0.9) - 0.5) * 0.9);
+    return F_PLINTH * (brick ? 1.0 : 0.85) * (0.88 + 0.14 * sesjaNoise(vec2(u * 3.0, v * 9.0))) * (1.0 - 0.25 * j * sesjaFade(mpp * 4.0))
+      * (v > 0.46 ? 0.7 : 1.0);
+  }
+  // gzyms wieńczący z cieniem pod spodem
+  if (v > H - 0.34) return F_TRIM * (brick ? 0.82 : 0.95) * (v > H - 0.08 ? 0.8 : 1.0);
+  if (v > H - 0.44) return wall * 0.6;
+  float g0 = kind > 1.5 && kind < 2.5 ? 3.7 : 3.2;                      // wysokość parteru
+  bool upper = H > g0 + 2.9;
+  // gzyms nad parterem
+  if (upper && v > g0 - 0.16 && v < g0) return F_TRIM * (brick ? 0.8 : 0.93) * (v < g0 - 0.12 ? 0.7 : 1.0);
+  float nb = max(1.0, floor(L / 2.7 + 0.25));
+  float bw = L / nb;
+  if (bw < 1.9 || kind > 2.5) {
+    // ściana gospodarcza albo za wąska: bez okien; brama w części szerokich ścian
+    if (kind > 2.5 && L > 3.4 && v < 2.5 && sesjaH21(vec2(floor(L * 7.0), seed * 91.0)) < 0.45 && abs(u - L * 0.5) < 1.25) {
+      if (abs(u - L * 0.5) > 1.17 || v > 2.42) return F_DARK;
+      return vec3(0.33, 0.35, 0.36) * (0.85 + 0.15 * step(0.5, fract(v / 0.22)));
+    }
+    return wall;
+  }
+  float bi = floor(u / bw);
+  float x = u - (bi + 0.5) * bw;
+  vec3 col;
+  if (v < g0) {
+    if (kind > 1.5) {
+      // witryna: filary między przęsłami, cokolik, szkło z ciemną ramą, szyld nad nią
+      float hw = bw * 0.5 - 0.2;
+      if (v > 2.95 && v < 3.5 && abs(x) < bw * 0.5 - 0.06) {
+        vec3 f = sesjaFascia(sesjaH21(vec2(floor(bi * 0.5 + seed * 7.0), seed * 53.0)));
+        return f * (v > 3.44 || v < 3.0 ? 0.6 : 1.0);
+      }
+      if (abs(x) < hw && v < 2.9) {
+        bool door = sesjaH21(vec2(bi, seed * 71.0)) < 0.3;
+        float sill = door ? 0.0 : 0.72;
+        if (v < sill) return F_DARK * 1.6;
+        if (abs(x) > hw - 0.07 || v > 2.83 || v < sill + 0.06) return F_DARK;
+        if (door ? (abs(abs(x) - 0.48) < 0.03 || abs(v - 2.2) < 0.03) : abs(fract(x / 1.3 + 0.5) - 0.5) * 1.3 < 0.025) return F_DARK;
+        float shade = 1.0 - smoothstep(0.0, 0.22, 2.83 - v);
+        return sesjaGlass(vec2(bi, 101.0 + seed * 40.0), (v - sill) / 2.2, shade);
+      }
+      return wall;
+    }
+    // parter mieszkalny: drzwi w części przęseł, w pozostałych okno
+    if (sesjaH21(vec2(bi, seed * 37.0)) < 0.2) {
+      if (abs(x) < 0.62 && v < 2.5) {
+        if (abs(x) > 0.52 || v > 2.4) return F_TRIM * 0.9;
+        if (v > 2.05) return sesjaGlass(vec2(bi, 55.0), 0.8, 0.5);
+        float panel = step(0.08, abs(fract(v / 0.68) - 0.5)) * step(0.1, abs(abs(x) - 0.26));
+        return F_DOOR * (0.75 + 0.3 * panel) * (0.8 + 0.4 * sesjaH21(vec2(bi + 3.0, seed)));
+      }
+      return wall;
+    }
+    if (sesjaWindow(x, v - 1.15, 0.55, 1.45, vec2(bi, -1.0) + seed * 23.0, sesjaH21(vec2(seed, 9.0)) < 0.35, col)) return col;
+    return wall;
+  }
+  // piętra
+  float fl = floor((v - g0) / 3.0);
+  float st = v - g0 - fl * 3.0;
+  if (g0 + (fl + 1.0) * 3.0 > H - 0.2) return wall;                      // niepełna kondygnacja: attyka
+  vec2 cell = vec2(bi, fl) + seed * 23.0;
+  if (brick && st > 2.4 && st < 2.58 && abs(x) < 0.66) {
+    // nadproże z cegieł na sztorc
+    return mix(base * (0.62 + 0.25 * sesjaH21(vec2(floor(u / 0.085), fl))), F_MORTAR, 0.25 * step(0.86, fract(u / 0.085)) * sesjaFade(mpp / 0.085));
+  }
+  if (!brick && abs(x) < 0.68 && st > 0.8 && st < 2.55 && !(abs(x) < 0.55 && st > 0.95 && st < 2.4)) {
+    if (sesjaH21(vec2(seed, 4.0)) < 0.6) return st < 0.95 ? F_TRIM * (st > 0.92 ? 0.78 : 1.0) : F_TRIM * 0.97;   // opaska wokół okna
+  }
+  if (sesjaWindow(x, st - 0.95, 0.55, 1.45, cell, sesjaH21(vec2(seed, 9.0)) < 0.35, col)) return col;
+  return wall;
 }
 `;
 
@@ -742,11 +1047,94 @@ function buildingMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.customProgramCacheKey = () => 'sesja-building';
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'attribute vec3 aBld;\nvarying vec3 vBld;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nvBld = aBld;');
+    shadeUniforms(shader);
+    shader.vertexShader = 'attribute vec4 aBld;\nattribute vec3 aBld2;\nvarying vec4 vBld;\nvarying vec3 vBld2;\nvarying vec3 vSesjaW;\n'
+      + shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvBld = aBld;\nvBld2 = aBld2;\nvSesjaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    // cień z bryły cienia innych budynków: próbka 0,75 m przed ścianą (normalna z pochodnych położenia)
     shader.fragmentShader = GLSL_BUILDING + shader.fragmentShader.replace(
-      '#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = sesjaFacade(diffuseColor.rgb, vBld);').replace(
-      '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sesjaEmit;');
+      '#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = sesjaFacade(diffuseColor.rgb, vBld, vBld2, vSesjaW);').replace(
+      '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sesjaEmit;').replace(
+      '#include <lights_fragment_end>', `#include <lights_fragment_end>
+      vec3 sesjaWn = normalize(cross(dFdx(vSesjaW), dFdy(vSesjaW)));
+      reflectedLight.directDiffuse *= sesjaSunAt(vSesjaW + vec3(sesjaWn.x, 0.0, sesjaWn.z) * 0.75);`);
+  };
+  return m;
+}
+
+// Stal: kolory wierzchołków; czworokąty balustrad (aPanel.z > 0) wycinane w pionowe pręty i dolną listwę.
+// Z daleka pręty zlewają się w półprzezroczystą siatkę (alphaToCoverage), bez migotania.
+const GLSL_PANEL = `
+varying vec3 vPanel;
+float sesjaPanel(vec3 p, float fw) {
+  if (p.z <= 0.0) return 1.0;
+  float pitch = ${RAILING.pitch.toFixed(3)}, hb = ${(RAILING.bar / 2).toFixed(4)};
+  float f = abs(fract(p.x / pitch) - 0.5) * pitch;
+  float bar = 1.0 - smoothstep(hb, hb + fw, f);
+  float low = 1.0 - smoothstep(0.012, 0.012 + fw, abs(p.y - (p.z - 0.02)));
+  float cover = 2.0 * hb / pitch;
+  return max(mix(max(bar, low), cover, smoothstep(0.03, 0.09, fw)), 0.0);
+}
+`;
+function steelMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, alphaToCoverage: true });
+  m.customProgramCacheKey = () => 'sesja-steel';
+  m.onBeforeCompile = (shader) => {
+    patchShade(shader);
+    shader.vertexShader = 'attribute vec3 aPanel;\nvarying vec3 vPanel;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvPanel = aPanel;');
+    shader.fragmentShader = GLSL_PANEL + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float sesjaA = sesjaPanel(vPanel, max(fwidth(vPanel.x), 1e-4));
+      if (sesjaA < 0.04) discard;
+      diffuseColor.a *= sesjaA;`);
+  };
+  return m;
+}
+// Cień balustrady: te same pręty (trochę grubsze, żeby mapa cieni je złapała), nie pełna ściana.
+function steelDepthMaterial() {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.customProgramCacheKey = () => 'sesja-steel-depth';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute vec3 aPanel;\nvarying vec3 vPanel;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvPanel = aPanel;');
+    shader.fragmentShader = 'varying vec3 vPanel;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vPanel.z > 0.0) {
+        float sesjaF = abs(fract(vPanel.x / ${RAILING.pitch.toFixed(3)}) - 0.5) * ${RAILING.pitch.toFixed(3)};
+        if (sesjaF > ${(RAILING.bar * 1.1).toFixed(4)} && abs(vPanel.y - (vPanel.z - 0.02)) > 0.02) discard;
+      }`);
+  };
+  return m;
+}
+
+// Kamień, drewno, latarnie, ławki: Lambert z kolorami wierzchołków i cieniem budynków z mapy światła.
+function shadedLambert(key) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.customProgramCacheKey = () => `sesja-${key}`;
+  m.onBeforeCompile = patchShade;
+  return m;
+}
+
+// Drzewa: gładkie normalne brył korony, plamy liści z szumu w świecie; pień nie bierze koloru instancji.
+function treeMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.customProgramCacheKey = () => 'sesja-tree';
+  m.onBeforeCompile = (shader) => {
+    patchShade(shader);
+    shader.vertexShader = 'attribute float aLeaf;\nvarying float vLeaf;\n' + shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      vLeaf = aLeaf;
+      #ifdef USE_INSTANCING_COLOR
+        if (vLeaf < 0.5) vColor.rgb = color.rgb;
+      #endif`);
+    shader.fragmentShader = 'varying float vLeaf;\n' + GLSL_NOISE + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec2 lp = vSesjaW.xz * 2.6 + vSesjaW.y * vec2(1.7, -1.3);
+        float clump = sesjaNoise(lp * 0.5);
+        float leaf = sesjaNoise(lp * 3.0);
+        float k = mix(1.0, 0.5 + 0.62 * clump + 0.4 * leaf, vLeaf);
+        diffuseColor.rgb *= k;
+        // przebłyski ochry na plamach liści
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.08, 0.55), vLeaf * smoothstep(0.62, 0.9, clump) * 0.6);
+      }`);
   };
   return m;
 }
@@ -784,9 +1172,10 @@ export function buildMapMeshes(map) {
   const grounds = {}, buildings = {}, groups = {}, trees = {};
   const regions = zoneRegions(map);
   for (const id of ids) {
-    grounds[id] = new Buf([['aKind', 1]]);
-    buildings[id] = new Buf([['color', 3], ['aBld', 3]]);
-    groups[id] = { stone: new Buf([['color', 3]]), steel: new Buf([['color', 3]]), wood: new Buf([['color', 3]]) };
+    grounds[id] = new Buf([['aKind', 3]]);
+    buildings[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3]]);
+    // stal: aPanel = (m wzdłuż, m od góry, wysokość panelu balustrady); zwykła geometria ma 0
+    groups[id] = { stone: new Buf([['color', 3]]), steel: new Buf([['color', 3], ['aPanel', 3]]), wood: new Buf([['color', 3]]) };
     trees[id] = [];
   }
 
@@ -802,6 +1191,21 @@ export function buildMapMeshes(map) {
     collideObject(obj, col);
   }
   for (const t of map.tracks || []) drawTrack(t, grounds[zoneOf(t.pts[0], t.pts[1])]);
+
+  // Mapa światła (cienie budynków, obiektów i drzew, odległość od krawężnika) i oznakowanie jezdni z niej.
+  const lightmap = bakeLightmap(map, sunDirection(), collisionShapesFor);
+  const lightmapTexture = setLightmap(lightmap);
+  const surf = map.ground.surface, sdata = map.surfaceData, mb = map.bounds;
+  const surfaceAt = (x, z) => {
+    const c = Math.floor((x - mb[0]) / surf.cell), r = Math.floor((z - mb[1]) / surf.cell);
+    return !sdata || c < 0 || r < 0 || c >= surf.cols || r >= surf.rows ? -1 : sdata[r * surf.cols + c];
+  };
+  const marks = roadMarkings(map.ground, lightmap, surfaceAt);
+  for (const q of marks.quads) {
+    const cx = (q.pts[0][0] + q.pts[2][0]) / 2, cz = (q.pts[0][1] + q.pts[2][1]) / 2;
+    const v = q.pts.map(([x, z]) => [x, LOOK.paintY, z]);
+    grounds[zoneOf(cx, cz)].quad(...v, UP, ...q.uv.map(([u, w]) => [3, u, w]));
+  }
   for (const t of map.trees || []) trees[zoneOf(...t.p)].push(t);
 
   const group = new THREE.Group();
@@ -825,13 +1229,12 @@ export function buildMapMeshes(map) {
   };
 
   const cell = map.ground.surface.cell;
-  const lambert = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const lambert = shadedLambert('lambert');
   const bmat = buildingMaterial();
-  const groupMats = {
-    stone: lambert,
-    steel: new THREE.MeshLambertMaterial({ vertexColors: true }),
-    wood: new THREE.MeshLambertMaterial({ vertexColors: true }),
-  };
+  const groupMats = { stone: lambert, steel: steelMaterial(), wood: shadedLambert('wood') };
+  const steelDepth = steelDepthMaterial();
+  const tmat = treeMaterial();
+  const crownColors = TREE.crown.map((h) => new THREE.Color().setHex(h));
   for (const id of ids) {
     stats.zones[id] = { drawCalls: 0, triangles: 0, casters: 0 };
     zoneMeshes[id] = [];
@@ -850,23 +1253,26 @@ export function buildMapMeshes(map) {
       if (!groups[id][name].count) continue;
       const mesh = new THREE.Mesh(groups[id][name].geometry(), groupMats[name]);
       mesh.name = `${id}/${name}`;
+      if (name === 'steel') mesh.customDepthMaterial = steelDepth;
       add(mesh, id, GROUP_CASTS[name]);
     }
     if (trees[id].length) {
       const list = trees[id];
-      const mesh = new THREE.InstancedMesh(treeGeometry(), lambert, list.length);
+      const mesh = new THREE.InstancedMesh(treeGeometry(), tmat, list.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
       list.forEach((t, i) => {
         const hsh = fnv1a(`tree:${t.p[0]}:${t.p[1]}`);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (hsh % 628) / 100);
         m4.compose(new THREE.Vector3(t.p[0], 0, t.p[1]), q, new THREE.Vector3(t.crownR, t.h, t.crownR));
         mesh.setMatrixAt(i, m4);
+        // korona: ciepła zieleń … ochra (los na drzewo) i jasność
         const k = 0.85 + 0.3 * ((hsh >>> 10) % 1000) / 1000;
-        mesh.setColorAt(i, c.setRGB(k, k, k));
+        mesh.setColorAt(i, c.copy(crownColors[(hsh >>> 4) % crownColors.length]).multiplyScalar(k));
       });
       mesh.computeBoundingSphere();
       mesh.name = `${id}/drzewa`;
-      add(mesh, id, true);
+      // cień drzew jest w mapie światła (miękka plama korony), więc drzewa nie idą do mapy cieni
+      add(mesh, id, false);
     }
   }
 
@@ -932,5 +1338,5 @@ export function buildMapMeshes(map) {
   }
 
   const collision = col.geometry({ surf: Uint8Array, kind: Uint8Array });
-  return { group, collision, stats, updateVisibility, setObjectTransform, setObjectTint };
+  return { group, collision, stats, updateVisibility, setObjectTransform, setObjectTint, lightmap, lightmapTexture, markings: marks };
 }

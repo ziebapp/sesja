@@ -151,7 +151,7 @@ async function start() {
   const play = { rider, carry, tricks, combo };
   const model = createRiderModel();
   const pose = createPose();
-  scene.add(model.group);
+  scene.add(model.group, model.shadow);
   const cam = createFollowCam();
   const perf = { frameMs: 0, frames: 0 };
 
@@ -304,6 +304,7 @@ async function start() {
       fx = drawn.x; fz = drawn.z;
     }
     model.apply(computePose(rider, tricks.pose, P, pose, frameDt), rider, prev, alpha);
+    model.placeShadow(world);
     drawCarried(alpha);
     carryUi();
     hud.setBalance(planMode ? null : rider.mode, rider.bal);

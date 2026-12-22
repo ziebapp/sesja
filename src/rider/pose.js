@@ -20,13 +20,15 @@ export const BODY = {
 const POSE = {
   hipStand: 0.98, crouchDrop: 0.38, hipBack: 0.10,  // m
   pushDrop: 0.10, pushOut: 0.22, pushReach: 0.05,   // m: odpychanie tylną nogą
-  tuckH: 0.6, tuckCrouch: 0.9,                      // lot: pełne podciągnięcie na 0,6 m nad podłożem
+  tuckH: 0.45, tuckCrouch: 0.9,                     // lot: pełne podciągnięcie na 0,45 m nad podłożem (pełne ollie to 0,5 m)
   grabCrouch: 0.9, grindCrouch: 0.35, manualCrouch: 0.2,
   lean0: 0.15, leanCrouch: 0.45, leanManual: 0.25,
   twist0: 0.35, twistPush: 0.3, twistLean: 0.15,
   arm0: 0.25, armCrouch: 0.3, armTuck: 0.5, armBalance: 0.7, armBal: 0.9, armBail: 1.2,
   rollLean: 0.3, rollBal: 0.2,
   grindPitch: 12 * deg, manualPitch: 15 * deg,
+  airPitch: 17 * deg, airPitchDown: 0.35, airPitchIn: 0.05,   // lot: nos w górę przy wybiciu, lekko w dół przy opadaniu; s narastania
+  airVyRef: 3.1,                                    // m/s: prędkość pionowa pełnego wybicia (√(2·G·pop.hMax))
   lyingIn: 0.3, lyingHold: 1.0,                     // s: gleba narasta do 0,3 s, od 1,0 s wraca
   carryIn: 0.2,                                     // s: poza niesienia ławki narasta do 1
   carryDrop: 0.12, carryStride: 0.22, carryStep: 0.08,  // m: niższe biodro, długość i uniesienie kroku
@@ -128,6 +130,11 @@ export function computePose(rider, trickPose, P, out, dt = Infinity) {
   if (grind && tp.contact === 'back') pitch = POSE.grindPitch;
   else if (grind && tp.contact === 'front') pitch = -POSE.grindPitch;
   else if (manual) pitch = rider.manualNose ? -POSE.manualPitch : POSE.manualPitch;
+  else if (air && rider.airPopped) {
+    // ollie: po wybiciu koniec deski z przodu jazdy idzie w górę, w szczycie deska się wyrównuje, przed lądowaniem lekko opada
+    const k = Math.max(-POSE.airPitchDown, Math.min(1, fin(rider.vy) / POSE.airVyRef));
+    pitch = travel * POSE.airPitch * k * clamp01(fin(rider.airT) / POSE.airPitchIn);
+  }
   out.boardPitch = pitch;
 
   // tułów i ramiona
