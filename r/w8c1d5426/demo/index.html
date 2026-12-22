@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pl">
+<head><meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>66300sport — demo mechaniki</title>
+<link rel="stylesheet" href="demo.css">
+<script type="importmap">{"imports":{
+"three":"../vendor/three/build/three.module.js",
+"three/addons/":"../vendor/three/examples/jsm/",
+"three-mesh-bvh":"../vendor/three-mesh-bvh/build/index.module.js"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="ui">
+  <div id="hint">Demo mechaniki: jedna miejscówka, uproszczona grafika</div>
+  <div id="speed"><span id="speed-val">0</span> km/h</div>
+  <details id="help">
+    <summary>Sterowanie</summary>
+    <ul>
+      <li><b>← / →</b> — skręt (w locie obrót)</li>
+      <li><b>↑</b> — odpychanie, <b>↓</b> — hamowanie</li>
+      <li><b>D</b> lub <b>Spacja</b> — przytrzymaj (przysiad), puść: ollie</li>
+      <li><b>F</b> — flip (z kierunkiem: ← kickflip, → heelflip, ↓ pop shove-it, ↑ FS shove-it)</li>
+      <li><b>G</b> — grab (← melon, → indy, ↑ nosegrab, ↓ tailgrab)</li>
+      <li><b>S</b> — grind / slide: trzymaj przy krawędzi w locie (↑ nosegrind, ↓ 5-0, w stronę krawędzi boardslide)</li>
+      <li><b>← / →</b> na grindzie i <b>↑ / ↓</b> w manualu — balans</li>
+      <li><b>↓</b>, zaraz potem <b>↑</b> — manual; odwrotnie — nose manual</li>
+      <li><b>T</b> — znacznik, <b>R</b> — powrót do znacznika</li>
+    </ul>
+  </details>
+  <div id="bal" class="off" aria-hidden="true"><div id="bal-zone"></div><div id="bal-mark"></div></div>
+  <div id="toast"></div>
+  <div id="line"></div>
+  <div id="touch" hidden>
+    <div id="stick-zone"></div>
+    <div id="stick-base"><div id="stick-knob"></div></div>
+    <div id="pad">
+      <button class="btn" data-act="grind" style="--x:0;--y:-1">Grind</button>
+      <button class="btn" data-act="flip" style="--x:-1;--y:0">Flip</button>
+      <button class="btn" data-act="grab" style="--x:1;--y:0">Chwyt</button>
+      <button class="btn" data-act="jump" style="--x:0;--y:1">Skok</button>
+    </div>
+    <div id="icons">
+      <button class="icon" data-act="marker" aria-label="Znacznik">⚑</button>
+      <button class="icon" data-act="recall" aria-label="Powrót do znacznika">↺</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="demo.js"></script>
+</body>
+</html>
