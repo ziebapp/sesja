@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pl">
+<head><meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#111312">
+<title>66300sport — podgląd rzeźby terenu</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styl.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="widok" aria-label="Model terenu Międzyrzecza w 3D"></canvas>
+<div id="etykiety" aria-hidden="true"></div>
+
+<header class="belka">
+  <strong>66300sport</strong> — podgląd rzeźby terenu <span class="rob">(roboczy, nie gra)</span>
+</header>
+
+<aside class="legenda" id="legenda">
+  <div class="leg-tyt">wysokość nad rzeką</div>
+  <div class="leg-pasek"><i></i><div class="leg-liczby"><span id="leg0">0</span><span id="leg1"></span><span id="leg2"></span></div></div>
+  <button type="button" class="przel" id="btn-kolory" aria-pressed="false">Kolory wysokości</button>
+  <div class="leg-poz" id="leg-poz">poziomice co 2 m</div>
+</aside>
+
+<section class="przekroj" id="przekroj" hidden>
+  <div class="prz-tyt"><span id="prz-nazwa">Przekrój</span><button type="button" id="prz-zamknij" aria-label="Zamknij przekrój">×</button></div>
+  <canvas id="wykres"></canvas>
+  <div class="prz-opis" id="prz-opis"></div>
+</section>
+
+<nav class="dol">
+  <div class="rzad opcje">
+    <div class="seg" role="group" aria-label="Przewyższenie">
+      <span class="seg-op">Przewyższenie</span>
+      <button type="button" data-skala="1">1×</button>
+      <button type="button" data-skala="2" class="on">2× <small>jak w grze</small></button>
+      <button type="button" data-skala="4">4×</button>
+    </div>
+    <button type="button" class="przel" id="btn-przekroj" aria-pressed="false">Przekrój</button>
+  </div>
+  <div class="rzad widoki" id="widoki">
+    <button type="button" data-widok="rynek">Rynek</button>
+    <button type="button" data-widok="zjazd">Zjazd przy kościele</button>
+    <button type="button" data-widok="park">Park</button>
+    <button type="button" data-widok="rzeka">Rzeka i most</button>
+    <button type="button" data-widok="stadion">Stadion</button>
+    <button type="button" data-widok="miasto">Całe miasto</button>
+  </div>
+  <div class="zrodla">Teren: NMT GUGiK, geoportal.gov.pl · Mapa: © autorzy OpenStreetMap</div>
+</nav>
+
+<div class="laduje" id="laduje">Wczytuję teren…</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
