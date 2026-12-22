@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sesja — podgląd mapy</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="demo.css">
+<link rel="stylesheet" href="mapa.css">
+<script type="importmap">{"imports":{
+"three":"../vendor/three/build/three.module.js",
+"three/addons/":"../vendor/three/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels"></div>
+<div id="ui">
+  <div id="loading">Wczytywanie mapy…</div>
+  <div id="speed" hidden><span id="speed-val">0</span> km/h</div>
+  <div id="panel">
+    <div id="p-name">Mapa</div>
+    <div id="p-draft">Wersja robocza mapy — wypiek w toku</div>
+    <div id="p-counts"></div>
+    <div class="row"><span>Tryb:</span> <b id="p-mode">Przelot</b></div>
+    <div class="row"><span>Pozycja:</span> <span id="p-pos">–</span></div>
+    <div class="row"><span>FPS:</span> <span id="p-fps">–</span> <span id="p-draw"></span></div>
+    <div id="p-note" hidden>Jazda próbna: płaskie podłoże — krawężniki i poziomy wysokości nie są tu symulowane.</div>
+    <div class="btns">
+      <button id="b-mode" type="button">Jazda próbna (Tab)</button>
+      <button id="b-here" type="button">Jedź stąd (Enter)</button>
+      <button id="b-spawn" type="button" hidden>Na start</button>
+    </div>
+  </div>
+  <details id="help">
+    <summary>Sterowanie</summary>
+    <ul id="help-fly">
+      <li><b>Tab</b> albo przycisk — zmiana trybu</li>
+      <li><b>W A S D</b> / strzałki — lot, <b>Shift</b> — szybciej</li>
+      <li>przeciągnij myszą — rozglądanie</li>
+      <li><b>kółko</b> albo <b>Q / E</b> — wysokość</li>
+      <li><b>Enter</b> — jazda próbna z miejsca na środku ekranu</li>
+      <li>dotyk: jeden palec — rozglądanie, dwa palce — lot, rozsuwanie — wysokość</li>
+    </ul>
+    <ul id="help-ride" hidden>
+      <li><b>← / →</b> — skręt (w locie obrót)</li>
+      <li><b>↑</b> — odpychanie, <b>↓</b> — hamowanie</li>
+      <li><b>D</b> lub <b>Spacja</b> — przytrzymaj (przysiad), puść: ollie</li>
+      <li><b>F</b> — flip, <b>G</b> — grab, <b>S</b> — grind / slide</li>
+      <li><b>T</b> — znacznik, <b>R</b> — powrót do znacznika</li>
+    </ul>
+  </details>
+  <div id="attrib">© autorzy OpenStreetMap</div>
+  <div id="bal" class="off" aria-hidden="true"><div id="bal-zone"></div><div id="bal-mark"></div></div>
+  <div id="toast"></div>
+  <div id="line"></div>
+  <div id="touch" hidden>
+    <div id="stick-zone"></div>
+    <div id="stick-base"><div id="stick-knob"></div></div>
+    <div id="pad">
+      <button class="btn" data-act="grind" style="--x:0;--y:-1">Grind</button>
+      <button class="btn" data-act="flip" style="--x:-1;--y:0">Flip</button>
+      <button class="btn" data-act="grab" style="--x:1;--y:0">Chwyt</button>
+      <button class="btn" data-act="jump" style="--x:0;--y:1">Skok</button>
+    </div>
+    <div id="icons">
+      <button class="icon" data-act="marker" aria-label="Znacznik">⚑</button>
+      <button class="icon" data-act="recall" aria-label="Powrót do znacznika">↺</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="mapa.js"></script>
+</body>
+</html>

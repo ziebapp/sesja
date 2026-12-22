@@ -1,0 +1,330 @@
+import { loadMap } from './map/load.js';
+import { buildMapMeshes } from './map/build.js';
+import { createWorld } from './map/world.js';
+import { createScene } from './scene/scene.js';
+import { createFollowCam, stepFollowCam } from './scene/camera.js';
+import { createRider } from './physics/ride.js';
+import { createCarry, cancelCarry, stepPlay } from './physics/carry.js';
+import { VEHICLES, CARRY } from './vehicles/params.js';
+import { createTricks } from './tricks/tricks.js';
+import { createCombo } from './tricks/combo.js';
+import { createRaw, createInput, stepInput } from './input/input.js';
+import { createSources } from './input/sources.js';
+import { attachKeyboard } from './input/keyboard.js';
+import { pollGamepad } from './input/gamepad.js';
+import { createBus } from './core/bus.js';
+import { createLoop } from './core/loop.js';
+import { createHud } from './ui/hud.js';
+import { createMenu, createMusicPanel } from './ui/menu.js';
+import { createSfx, gestureUnlocksAudio } from './audio/sfx.js';
+import { createPlaylist } from './audio/playlist.js';
+import { createLibrary } from './audio/library.js';
+import { createPlayer } from './audio/player.js';
+import { mountTouchControls } from './ui/touch-controls.js';
+import { loadSettings, saveSettings } from './storage/settings.js';
+import { loadBenches, saveBenches, clearBenches, applyBenches } from './storage/benches.js';
+import { MOVABLE } from './map/furniture.js';
+import { SKATEBOARD_TRICKS } from './tricks/table.js';
+import { computePose, createPose } from './rider/pose.js';
+import { createRiderModel } from './rider/rider.js';
+
+const params = new URLSearchParams(location.search);
+const RESPAWN_CAUSES = new Set(['outOfBounds', 'water']);
+const CARRY_DENIED = {
+  object: 'Tu coś już stoi', static: 'Tu ławka się nie zmieści', level: 'Tu nie jest równo',
+  surface: 'Tu ławki nie postawisz', bounds: 'Tu ławki nie postawisz',
+  marker: 'Za blisko znacznika sesji', spawn: 'Za blisko miejsca startu',
+};
+const canvas = document.getElementById('view');
+// localStorage bywa niedostępny (tryb prywatny, zablokowane ciasteczka): wtedy ustawienia tylko w pamięci.
+let storage = null;
+try { storage = window.localStorage; } catch { storage = null; }
+let settings = loadSettings(storage);
+const view3d = createScene(canvas, params.get('q') || settings.quality);
+const { scene, camera } = view3d;
+if (params.has('debug')) window.sesja = view3d;
+
+const ui = document.getElementById('ui');
+const bus = createBus();
+const hud = createHud(ui, bus);
+
+// Dźwięk: gra nie wycisza muzyki z innej aplikacji (ambient), dopóki nie gra wbudowany odtwarzacz.
+try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* brak API */ }
+const audio = { getRider: () => null };
+const sfx = createSfx(bus, () => audio.getRider());
+sfx.setVolume(settings.sfxVolume);
+let idb = null;
+try { idb = window.indexedDB || null; } catch { idb = null; }
+const player = createPlayer({
+  playlist: createPlaylist(), library: createLibrary(idb), audioEl: document.getElementById('music'),
+});
+player.setVolume(settings.musicVolume);
+player.restore();
+// Kontekst audio powstaje i wznawia się przy geście; ponownie przy powrocie karty (iOS: stan interrupted).
+let audioUnlocked = false;
+function unlockAudio() {
+  if (!gestureUnlocksAudio(navigator)) return;
+  const ctx = sfx.unlock();
+  if (!ctx) return;
+  audioUnlocked = true;
+  player.attach(ctx);
+}
+window.addEventListener('pointerup', unlockAudio, true);
+window.addEventListener('keydown', unlockAudio, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audioUnlocked) sfx.unlock(); });
+
+// Sterowanie: jedno aktywne źródło pisze do raw; stepInput w każdym kroku fizyki.
+const raw = createRaw();
+const input = createInput();
+const sources = createSources(raw);
+attachKeyboard(window, raw, sources);
+// Widok planu (niżej) przeciąga płótno palcem, więc sterowanie dotykowe wtedy się nie montuje.
+const touch = params.has('plan') || params.has('cam') ? null : mountTouchControls(ui, raw, sources);
+const getGamepads = () => (navigator.getGamepads ? navigator.getGamepads() : []);
+
+// Widok planu do sprawdzania mapy (?plan albo ?cam=x,z): kamera nad punktem,
+// przeciąganie przesuwa, kółko zmienia wysokość. Bez parametru kamera podąża za riderem.
+const planMode = params.has('plan') || params.has('cam');
+const plan = { x: 0, z: 0, height: 60 };
+function placePlanCamera() {
+  camera.fov = 55;
+  camera.position.set(plan.x, plan.height, plan.z + plan.height * 0.6);
+  camera.lookAt(plan.x, 0, plan.z);
+  camera.updateProjectionMatrix();
+}
+
+if (planMode) {
+  let drag = null;
+  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const k = plan.height / window.innerHeight * 1.2;
+    plan.x -= (e.clientX - drag.x) * k;
+    plan.z -= (e.clientY - drag.y) * k;
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  const endDrag = () => { drag = null; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    plan.height = Math.min(400, Math.max(8, plan.height * Math.exp(e.deltaY * 0.001)));
+  }, { passive: false });
+}
+
+async function start() {
+  const map = await loadMap('miedzyrzecz');
+  const built = buildMapMeshes(map);
+  scene.add(built.group);
+  const world = createWorld(map, built.collision);
+
+  // Ławki: zapisany układ tej mapy, potem rysowanie każdej w jej miejscu.
+  const benchIds = map.objects.filter(o => MOVABLE.includes(o.cls)).map(o => o.id);
+  const syncBench = (id) => {
+    const o = world.getObject(id);
+    if (!o) return;
+    built.setObjectTransform(id, o.p, o.y, o.rot || 0);
+    built.setObjectTint(id, 'none');
+  };
+  const syncBenches = () => { for (const id of benchIds) syncBench(id); };
+  applyBenches(world, loadBenches(storage, map.id), { spawn: map.spawn.p });
+  syncBenches();
+
+  // ?debug&x=..&z=..&yaw=.. (m, rad): start w wybranym miejscu, np. do zrzutów ekranu.
+  const num = (k) => (params.has(k) && params.get(k) !== '' ? Number(params.get(k)) : NaN);
+  const dbgX = num('x'), dbgZ = num('z'), dbgYaw = num('yaw');
+  const dbgAt = params.has('debug') && Number.isFinite(dbgX) && Number.isFinite(dbgZ);
+  const [sx, sz] = dbgAt ? [dbgX, dbgZ] : map.spawn.p;
+  const syaw = params.has('debug') && Number.isFinite(dbgYaw) ? dbgYaw : map.spawn.rot;
+  const g = {};
+  const sy = world.probeGround(sx, dbgAt ? 60 : 5, sz, 0, dbgAt ? 120 : 20, g) ? g.y : 0;
+  const P = { ...VEHICLES.skateboard, balanceAssist: settings.balanceAssist, autoPush: settings.autoPush };
+  const stanceOf = st => (st.stance === 'goofy' ? -1 : 1);
+  const rider = createRider(P, { x: sx, y: sy, z: sz, yaw: syaw, stanceSign: stanceOf(settings) });
+  const tricks = createTricks(SKATEBOARD_TRICKS);
+  const combo = createCombo();
+  const carry = createCarry({ spawn: map.spawn.p });
+  const play = { rider, carry, tricks, combo };
+  const model = createRiderModel();
+  const pose = createPose();
+  scene.add(model.group);
+  const cam = createFollowCam();
+  const perf = { frameMs: 0, frames: 0 };
+
+  // Menu: zmiana ustawienia działa od razu i jest zapisywana. Głośności czyta dźwięk (zadanie 18).
+  const menu = createMenu(ui, {
+    settings,
+    getBest: () => combo.best,
+    getDevice: () => sources.active(),
+    getNote: () => player.state().note,
+    onChange(next, key) {
+      settings = next;
+      if (key === 'quality') view3d.setQuality(next.quality);
+      if (key === 'sfxVolume') sfx.setVolume(next.sfxVolume);
+      if (key === 'musicVolume') player.setVolume(next.musicVolume);
+      if (key === 'balanceAssist') P.balanceAssist = next.balanceAssist;
+      if (key === 'autoPush') P.autoPush = next.autoPush;
+      if (!saveSettings(storage, next)) hud.showMessage('Ustawienia działają do zamknięcia karty');
+    },
+  });
+
+  menu.addItem('Przywróć ławki', () => {
+    cancelCarry(carry, rider, world);
+    world.resetMovables();
+    clearBenches(storage, map.id);
+    syncBenches();
+    hud.showMessage('Ławki wróciły na swoje miejsca');
+  });
+
+  // Panel muzyki: głośność z panelu trafia do ustawień i do menu.
+  const music = createMusicPanel(ui, player, {
+    getVolume: () => settings.musicVolume,
+    onVolume(v) {
+      settings = { ...settings, musicVolume: v };
+      player.setVolume(v);
+      menu.update('musicVolume', v);
+      if (!saveSettings(storage, settings)) hud.showMessage('Ustawienia działają do zamknięcia karty');
+    },
+  });
+  menu.addItem('Muzyka', () => { menu.close(); music.open(); });
+
+  if (params.has('debug')) {
+    view3d.riderModel = model;
+    window.__sesja = { rider, input, raw, tricks, combo, carry, world, map, perf, menu, touch, sfx, player, music,
+      getSettings: () => settings };
+  }
+
+  const at = (params.get('cam') || '').split(',').map(Number);
+  [plan.x, plan.z] = at.length === 2 && at.every(Number.isFinite) ? at : map.spawn.p;
+
+  // Wstrzymanie: menu i panel muzyki.
+  const paused = () => menu.isOpen() || music.isOpen();
+  audio.getRider = () => (paused() ? null : rider);
+  let wasPaused = false;
+  function toggleMusic() {
+    if (music.isOpen()) { music.close(); return; }
+    menu.close();
+    music.open();
+  }
+  // Pad w otwartym menu: krzyżak góra/dół (marker, recall) zmienia pozycję, A wybiera, B zamyka.
+  function menuPad() {
+    if (!menu.isOpen() || !sources.isActive('gamepad')) return;
+    if (input.pressed.marker) menu.navigate('up');
+    if (input.pressed.recall) menu.navigate('down');
+    if (input.pressed.jump) menu.select();
+    if (input.pressed.grab) menu.close();
+  }
+
+  const prev = { x: rider.x, y: rider.y, z: rider.z, yaw: rider.yaw };
+  const syncPrev = () => { prev.x = rider.x; prev.y = rider.y; prev.z = rider.z; prev.yaw = rider.yaw; };
+  const emit = (events) => { for (const e of events) bus.emit(e.type, e); };
+
+  function stepGame(dt) {
+    syncPrev();
+    stepInput(input, raw, dt);
+    const pausedBefore = paused();
+    const musicBefore = music.isOpen();   // panel otwarty w tym kroku z menu nie dostaje tego samego A
+    if (pausedBefore) menuPad();
+    if (musicBefore && sources.isActive('gamepad')) music.pad(input);
+    if (input.pressed.menu) {
+      if (music.isOpen()) music.close();
+      else if (menu.isOpen()) menu.close();
+      else menu.open();
+    }
+    if (input.pressed.music) toggleMusic();
+    const now = paused();
+    if (wasPaused && !now) {
+      // po wznowieniu nie przenosimy zatrzasków z czasu pauzy
+      for (const n in raw.down) raw.down[n] = false;
+      for (const n in raw.up) raw.up[n] = false;
+      raw.carryDown = false;
+    }
+    wasPaused = now;
+    if (pausedBefore || now) return;
+    // noga zmieniona w menu wchodzi, gdy rider stoi na ziemi (nie psuje nazwy triku w locie)
+    const sign = stanceOf(settings);
+    if (rider.stanceSign !== sign && rider.mode === 'ground') rider.stanceSign = sign;
+    // fizyka albo niesienie ławki, triki, kombo; znacznik i powrót pominięte podczas niesienia
+    const res = stepPlay(play, input, world, P, CARRY, dt);
+    emit(rider.events); emit(tricks.events); emit(combo.events); emit(carry.events);
+    // powrót bezpieczeństwa (jedyne jego zdarzenie to bail z tą przyczyną) teleportuje ridera
+    if (rider.events.some(e => e.type === 'bail' && RESPAWN_CAUSES.has(e.cause))) syncPrev();
+    for (const e of carry.events) {
+      if (e.type === 'carryPlace') {
+        syncBench(e.id);
+        if (!saveBenches(storage, map.id, world.movableState())) hud.showMessage('Układ ławek działa do zamknięcia karty');
+      } else if (e.type === 'carryDenied') hud.showMessage(CARRY_DENIED[e.reason] || 'Tu ławki nie postawisz');
+    }
+    if (res.marker === true) { hud.showMarker(true); hud.showMessage('Znacznik ustawiony'); }
+    else if (res.marker === false) hud.showMessage('Znacznik stawiasz, jadąc po ziemi');
+    if (res.recall === true) syncPrev();
+    else if (res.recall === false) hud.showMessage('Najpierw postaw znacznik (T)');
+  }
+
+  // Podpowiedź i ikona dotykowa: przy ławce w zasięgu i podczas niesienia.
+  function carryUi() {
+    const holding = carry.state === 'carrying';
+    const show = holding || carry.nearId !== null;
+    const dev = sources.active();
+    const key = dev === 'gamepad' ? 'R3' : 'E';
+    hud.showHint(show && dev !== 'touch' ? `${key}: ${holding ? 'postaw' : 'przenieś ławkę'}` : null);
+    if (touch) touch.setCarryVisible(show);
+  }
+
+  // Niesiona ławka w rękach: położenie z interpolowanego ridera, czerwona, gdy miejsce zajęte.
+  function drawCarried(alpha) {
+    if (carry.state !== 'carrying') return;
+    const a = Math.max(0, Math.min(1, alpha));
+    const x = prev.x + (rider.x - prev.x) * a, y = prev.y + (rider.y - prev.y) * a, z = prev.z + (rider.z - prev.z) * a;
+    const dyaw = Math.atan2(Math.sin(rider.yaw - prev.yaw), Math.cos(rider.yaw - prev.yaw));
+    const yaw = prev.yaw + dyaw * a;
+    built.setObjectTransform(carry.id, [x + CARRY.holdDist * Math.sin(yaw), z + CARRY.holdDist * Math.cos(yaw)],
+      y + CARRY.holdLift, yaw + Math.PI / 2);
+    built.setObjectTint(carry.id, carry.valid ? 'none' : 'bad');
+  }
+
+  function render(alpha) {
+    let fx, fz;
+    if (planMode) {
+      placePlanCamera();
+      fx = plan.x; fz = plan.z;
+    } else {
+      const v = stepFollowCam(cam, rider, world, frameDt, camera.aspect);
+      camera.position.set(v.px, v.py, v.pz);
+      camera.lookAt(v.tx, v.ty, v.tz);
+      if (camera.fov !== v.fov) { camera.fov = v.fov; camera.updateProjectionMatrix(); }
+      fx = rider.x; fz = rider.z;
+    }
+    model.apply(computePose(rider, tricks.pose, P, pose, frameDt), rider, prev, alpha);
+    drawCarried(alpha);
+    carryUi();
+    hud.setBalance(planMode ? null : rider.mode, rider.bal);
+    built.updateVisibility(fx, fz);   // fx, fz = rider poza widokiem planu
+    view3d.shadowFollow(fx, fz);
+    view3d.render();
+  }
+
+  const loop = createLoop({ step: stepGame, render });
+  let last = null, frameDt = 0;
+  function frame(now) {
+    frameDt = last === null ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    pollGamepad(raw, getGamepads, sources);
+    if (touch) touch.update();
+    const t0 = performance.now();
+    loop.tick(now);
+    sfx.update(frameDt);
+    const ms = performance.now() - t0;
+    perf.frames++;
+    perf.frameMs += (ms - perf.frameMs) / Math.min(perf.frames, 120);
+  }
+  view3d.renderer.setAnimationLoop(frame);
+}
+
+start().catch((err) => {
+  console.error(err);
+  const msg = document.createElement('div');
+  msg.textContent = `Nie udało się wczytać mapy: ${err.message}`;
+  msg.style.cssText = 'position:absolute;left:12px;top:12px;font:14px system-ui,sans-serif;color:#fff';
+  ui.append(msg);
+});

@@ -1,0 +1,202 @@
+// Wybicie, lot, lądowanie i gleba. Wszystkie liczby strojenia pochodzą z P (src/vehicles/params.js).
+import { G } from '../vehicles/params.js';
+import { enterAir, setMode, startBail } from './ride.js';
+import { probeUp } from './ride-ground.js';
+
+const EPS = 1e-9;              // tolerancja porównań zmiennoprzecinkowych, nie strojenie
+const RAD2DEG = 180 / Math.PI;
+
+const hit = { t: 0, nx: 0, nz: 0, stepHeight: 0 };
+const ground = { y: 0, nx: 0, ny: 1, nz: 0, surface: 0 };
+
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Czy w tym kroku puszczenie jump może wybić: z ziemi, manuala, grinda albo w oknie coyote po utracie podłoża.
+export function canPop(r, P) {
+  if (r.mode === 'ground' || r.mode === 'manual' || r.mode === 'grind') return true;
+  return r.mode === 'air' && !r.airPopped && r.airT <= P.pop.coyote + EPS;
+}
+
+// Wybicie: wysokość z przykucnięcia i prędkości, vy = √(2G·h).
+export function pop(r, world, P) {
+  const { pop: p } = P;
+  const c = Math.min(1, r.crouchT / p.crouchFull);
+  let h = (p.hMin + (p.hMax - p.hMin) * c) * (p.standFactor + (1 - p.standFactor) * Math.min(1, r.speed / p.speedRef));
+  if (r.mode === 'grind') h *= p.grindScale;
+  // z ziemi i manuala: plus prędkość pionowa jazdy pod górę po pochyłości (zjazd i płaskie: 0)
+  const vySlope = r.mode === 'ground' || r.mode === 'manual' ? Math.max(0, -(r.nx * r.vx + r.nz * r.vz) / r.ny) : 0;
+  const coyote = r.mode === 'air';
+  enterAir(r);                     // coyote: wejście w lot od nowa (airT, airYaw)
+  if (coyote) r.modeT = 0;
+  r.airPopped = true;
+  r.vy = vySlope + Math.sqrt(2 * G * h);
+  r.events.push({ type: 'pop', h });
+  updateAirLeft(r, world, P);
+}
+
+// Szacowany czas do lądowania; groundY z próbki w dół do air.probeDown (bez podłoża: y − probeDown).
+function updateAirLeft(r, world, P) {
+  if (world.probeGround(r.x, r.y, r.z, 0, P.air.probeDown, ground)) r.groundY = ground.y;
+  else r.groundY = r.y - P.air.probeDown;
+  const d = Math.max(0, r.vy * r.vy + 2 * G * (r.y - r.groundY));
+  r.airLeft = Math.max(0, (r.vy + Math.sqrt(d)) / G);
+}
+
+// Prędkość w trybie ground z speed, yaw i travelSign, pionowa wzdłuż podłoża.
+function setGroundVelocity(r) {
+  r.vx = r.speed * r.travelSign * Math.sin(r.yaw);
+  r.vz = r.speed * r.travelSign * Math.cos(r.yaw);
+  r.vy = -(r.nx * r.vx + r.nz * r.vz) / r.ny;
+}
+
+function land(r, g, vy, P) {
+  const { landing: L, collide: C } = P;
+  r.y = g.y; r.groundY = g.y;
+  r.nx = g.nx; r.ny = g.ny; r.nz = g.nz;
+  r.surface = g.surface;
+  const speed = Math.hypot(r.vx, r.vz);
+  const heading = Math.atan2(r.vx, r.vz);
+  const fwd = r.travelSign > 0 ? r.yaw : r.yaw + Math.PI;     // kierunek jazdy deski przed lądowaniem
+  const raw = Math.abs(wrapAngle(fwd - heading));               // 0..π
+  const delta = raw > Math.PI / 2 ? Math.PI - raw : raw;        // złożony do 0..90°
+
+  let cause = null;
+  if (g.ny < C.minNy || (speed > L.minSpeed && delta > L.maxAngle + EPS)) cause = 'angle';
+  else if (r.trickLock) cause = 'unfinished';
+  else if (-(r.vx * g.nx + vy * g.ny + r.vz * g.nz) > L.maxVy) cause = 'hardLanding';   // składowa w głąb podłoża
+  if (cause) {
+    r.vy = 0;
+    startBail(r, cause);
+    return;
+  }
+
+  // Prędkość 3D rzutowana na płaszczyznę podłoża: składowa normalna znika w uderzeniu, styczna zostaje
+  // (na płaskim to po prostu prędkość pozioma). Dalej liczy się rzut poziomy tej stycznej.
+  const vn = r.vx * g.nx + vy * g.ny + r.vz * g.nz;
+  const px = r.vx - vn * g.nx, pz = r.vz - vn * g.nz;
+  const pSpeed = Math.hypot(px, pz);
+  const pHeading = pSpeed > EPS ? Math.atan2(px, pz) : heading;
+  const pRaw = Math.abs(wrapAngle(fwd - pHeading));
+  const pDelta = pRaw > Math.PI / 2 ? Math.PI - pRaw : pRaw;
+
+  // Kierunek jazdy istnieje tylko przy prędkości > 0: odwrócenie travelSign (jazda tyłem po obrocie).
+  if (pSpeed > EPS && pRaw > Math.PI / 2) r.travelSign = -r.travelSign;
+  // Dociąganie yaw do osi jazdy tylko powyżej landing.minSpeed i w tolerancji kąta lądowania; wolniej
+  // (np. ollie w miejscu) albo w poprzek (pionowy zeskok na stok bokiem) yaw zostaje, liczy się składowa wzdłuż deski.
+  if (pSpeed > L.minSpeed && pDelta <= L.maxAngle + EPS) {
+    const target = r.travelSign > 0 ? pHeading : pHeading + Math.PI;
+    r.yaw += wrapAngle(target - r.yaw);
+  }
+  r.speed = pSpeed * Math.cos(pDelta) * L.loss;
+  setMode(r, 'ground');
+  setGroundVelocity(r);
+  r.events.push({ type: 'land', clean: true, spinDeg: r.airYaw * RAD2DEG, vy });
+}
+
+// Ruch poziomy (dx, dz) z przeszkodami. W powietrzu: składowa normalna zerowana albo gleba collision;
+// w glebie: zatrzymanie na styku. Zwraca nowe [x, z] w tablicy `out`.
+function moveHorizontal(r, world, P, dx, dz, onHit, out) {
+  const { collide: C } = P;
+  let x1 = r.x + dx, z1 = r.z + dz;
+  if (world.sweepBody(r.x, r.y, r.z, x1, z1, C.radius, C.height, hit) && hit.stepHeight > C.stepUp + EPS) {
+    const t = hit.t, nx = hit.nx, nz = hit.nz;
+    r.x += dx * t; r.z += dz * t;
+    if (!onHit(nx, nz)) { out[0] = r.x; out[1] = r.z; return; }
+    // reszta kroku bez składowej w głąb przeszkody
+    let sx = dx * (1 - t), sz = dz * (1 - t);
+    const into = sx * nx + sz * nz;
+    if (into < 0) { sx -= into * nx; sz -= into * nz; }
+    x1 = r.x + sx; z1 = r.z + sz;
+    if (world.sweepBody(r.x, r.y, r.z, x1, z1, C.radius, C.height, hit) && hit.stepHeight > C.stepUp + EPS) {
+      x1 = r.x + sx * hit.t; z1 = r.z + sz * hit.t;
+    }
+  }
+  out[0] = x1; out[1] = z1;
+}
+
+const pos = [0, 0];
+
+export function stepAir(r, input, world, P, dt) {
+  const { air, collide: C } = P;
+  r.airT += dt;
+  // obrót z gałki/strzałek i z osobnych przycisków (Q/E, LB/RB) razem, najwyżej pełna prędkość obrotu
+  const turn = Math.max(-1, Math.min(1, input.steer + (input.spin || 0)));
+  const dyaw = turn * air.yawRate * dt;
+  r.yaw -= dyaw;
+  r.airYaw -= dyaw;
+
+  const yPrev = r.y, xPrev = r.x, zPrev = r.z;
+  const yNew = yPrev + r.vy * dt - 0.5 * G * dt * dt;
+  const vyNew = r.vy - G * dt;
+
+  let bailed = false;
+  moveHorizontal(r, world, P, r.vx * dt, r.vz * dt, (nx, nz) => {
+    const vn = -(r.vx * nx + r.vz * nz);                 // prędkość w głąb przeszkody
+    if (vn > C.bailNormalSpeed) { bailed = true; return false; }
+    if (vn > 0) {
+      // ślizg po przeszkodzie: deska obraca się razem z kierunkiem lotu (bez wpływu na airYaw)
+      const h0 = Math.atan2(r.vx, r.vz);
+      r.vx += vn * nx; r.vz += vn * nz;
+      if (Math.hypot(r.vx, r.vz) > EPS) r.yaw += wrapAngle(Math.atan2(r.vx, r.vz) - h0);
+    }
+    return true;
+  }, pos);
+  r.x = pos[0]; r.z = pos[1];
+  if (bailed) {
+    r.y = yNew; r.vy = vyNew;
+    clampToGround(r, world, P);
+    startBail(r, 'collision');
+    return;
+  }
+  r.speed = Math.hypot(r.vx, r.vz);
+
+  // lądowanie: podłoże między poprzednią a nową wysokością; w górę jak w jeździe po ziemi (probeUp), przy
+  // wznoszeniu co najmniej yNew − yPrev. Wznoszący się rider ląduje tylko na podłożu powyżej yPrev
+  // (np. łuk rampy rosnący szybciej niż lot); zawsze tylko gdy inaczej znalazłby się pod powierzchnią.
+  const up = Math.max(probeUp(C, Math.hypot(r.x - xPrev, r.z - zPrev)), yNew - yPrev);
+  if (world.probeGround(r.x, yPrev, r.z, up, Math.max(0, yPrev - yNew), ground)
+      && (vyNew <= 0 || ground.y > yPrev + EPS) && ground.y >= yNew - EPS) {
+    land(r, ground, vyNew, P);
+    return;
+  }
+  r.y = yNew; r.vy = vyNew;
+  updateAirLeft(r, world, P);
+}
+
+// Po glebie rider nie zostaje pod podłożem: y dociągane do najwyższego podłoża w oknie bail.clampUp w górę.
+function clampToGround(r, world, P) {
+  if (!world.probeGround(r.x, r.y, r.z, P.bail.clampUp, 0, ground) || ground.y < r.y) return false;
+  r.y = ground.y; r.vy = 0; r.groundY = ground.y;
+  r.nx = ground.nx; r.ny = ground.ny; r.nz = ground.nz;
+  r.surface = ground.surface;
+  return true;
+}
+
+// Gleba: poślizg z opóźnieniem slideDecel, grawitacja, po bail.time wstanie w miejscu.
+export function stepBail(r, input, world, P, dt) {
+  const { bail: B, collide: C } = P;
+  if (r.modeT >= B.time - EPS) {
+    setMode(r, 'ground');
+    r.speed = 0; r.vx = 0; r.vy = 0; r.vz = 0;
+    r.lean = 0; r.pushPhase = -1; r.trickLock = false;
+    r.events.push({ type: 'recover' });
+    return;
+  }
+  const h = Math.hypot(r.vx, r.vz);
+  const v = Math.max(0, h - B.slideDecel * dt);
+  if (h > EPS) { r.vx *= v / h; r.vz *= v / h; } else { r.vx = 0; r.vz = 0; }
+  moveHorizontal(r, world, P, r.vx * dt, r.vz * dt, () => { r.vx = 0; r.vz = 0; return false; }, pos);
+  r.x = pos[0]; r.z = pos[1];
+  r.speed = Math.hypot(r.vx, r.vz);
+
+  const yPrev = r.y;
+  const yNew = yPrev + r.vy * dt - 0.5 * G * dt * dt;
+  if (world.probeGround(r.x, yPrev, r.z, B.clampUp, Math.max(C.groundReach, yPrev - yNew), ground)
+      && ground.y >= yNew - EPS) {
+    r.y = ground.y; r.vy = 0; r.groundY = ground.y;
+    r.nx = ground.nx; r.ny = ground.ny; r.nz = ground.nz;
+    r.surface = ground.surface;
+  } else {
+    r.y = yNew; r.vy -= G * dt;
+  }
+}
