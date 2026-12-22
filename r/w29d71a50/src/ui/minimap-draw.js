@@ -423,6 +423,16 @@ export function drawArrow(ctx, x, y, s, angle = 0) {
   ctx.restore();
 }
 
+// Pozostali gracze (gra wspólna): kolorowa kropka z ciemną obwódką.
+export function drawDot(ctx, x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color || COLORS.light;
+  ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = COLORS.ink;
+  ctx.stroke();
+}
+
 // ---- klatka minimapy ----
 // st: { size, x, z, heading, radius, layer: { bounds, pxPerM, w, h }, markers, flag: { x, z } | null }
 // Jednostki kontekstu: px CSS (skalę urządzenia ustawia wołający). Koło przycina CSS (border-radius).
@@ -457,6 +467,14 @@ export function drawMinimap(ctx, image, st) {
     if (d > lim) { fx = R + (fx - R) * lim / d; fy = R + (fy - R) * lim / d; }
     drawGlyph(ctx, 'flag', fx, fy, 8, true);
     flag = [fx, fy];
+  }
+  // pozostali gracze: poza promieniem kropka zostaje na obwodzie (widać, w którą stronę do nich jechać)
+  for (const o of st.others || []) {
+    if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    let [ox, oy] = worldToMini(o.x, o.z, st);
+    const d = Math.hypot(ox - R, oy - R), lim = R - 6;
+    if (d > lim) { ox = R + (ox - R) * lim / d; oy = R + (oy - R) * lim / d; }
+    drawDot(ctx, ox, oy, d > lim ? 3 : 4, o.color);
   }
   drawArrow(ctx, R, R, phone ? 7 : 8);
   // kreska i litera północy przy obwodzie
@@ -526,6 +544,11 @@ export function drawFullMap(ctx, image, st) {
   if (st.flag && Number.isFinite(st.flag.x) && Number.isFinite(st.flag.z)) {
     const [fx, fy] = mapToScreen(st.flag.x, st.flag.z, fit);
     drawGlyph(ctx, 'flag', fx, fy, 9, true);
+  }
+  for (const o of st.others || []) {
+    if (!Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    const [ox, oy] = mapToScreen(o.x, o.z, fit);
+    drawDot(ctx, ox, oy, 5, o.color);
   }
   if (st.rider && Number.isFinite(st.rider.x) && Number.isFinite(st.rider.z)) {
     const [rx, ry] = mapToScreen(st.rider.x, st.rider.z, fit);

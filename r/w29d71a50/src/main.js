@@ -31,6 +31,7 @@ import { MOVABLE } from './map/furniture.js';
 import { SKATEBOARD_TRICKS } from './tricks/table.js';
 import { computePose, createPose } from './rider/pose.js';
 import { createRiderModel } from './rider/rider.js';
+import { createMultiplayer } from './net/session.js';
 
 const params = new URLSearchParams(location.search);
 const RESPAWN_CAUSES = new Set(['outOfBounds', 'water']);
@@ -213,14 +214,21 @@ async function start() {
   // Minimapa w rogu i duża mapa miasta (N albo dotknięcie minimapy); w widoku planu jej nie ma.
   const minimap = planMode ? null : createMinimap(ui, map, {
     enabled: settings.minimap, storage,
-    canOpen: () => !menu.isOpen() && !music.isOpen(),
+    canOpen: () => !menu.isOpen() && !music.isOpen() && !multi.isOpen() && !multi.isTyping(),
     onDiscover: (spot) => { if (spot) hud.showMessage(`Nowe miejsce na mapie: ${spot.name}`); },
   });
   const mapOpen = () => !!minimap && minimap.isOpen();
 
+  // Gra wspólna (src/net/): pokój z linku ?pokoj=, zdalni riderzy, czat. W widoku planu wyłączona.
+  const multi = createMultiplayer({
+    root: ui, params: planMode ? new URLSearchParams() : params, storage, scene, world, bus, hud,
+    isBlocked: () => menu.isOpen() || music.isOpen() || mapOpen() || multi.isOpen(),
+  });
+  if (!planMode) menu.addItem('Graj razem', () => { menu.close(); multi.open(); });
+
   if (params.has('debug')) {
     view3d.riderModel = model;
-    window.__sesja = { rider, input, raw, tricks, combo, carry, world, map, perf, menu, touch, sfx, player, music,
+    window.__sesja = { rider, input, raw, tricks, combo, carry, world, map, perf, menu, touch, sfx, player, music, multi,
       getSettings: () => settings };
     Object.defineProperty(window.__sesja, 'timeScale', { get: () => timeScale.scale, enumerable: true });
   }
@@ -229,7 +237,7 @@ async function start() {
   [plan.x, plan.z] = at.length === 2 && at.every(Number.isFinite) ? at : map.spawn.p;
 
   // Wstrzymanie: menu i panel muzyki.
-  const paused = () => menu.isOpen() || music.isOpen() || mapOpen();
+  const paused = () => menu.isOpen() || music.isOpen() || mapOpen() || multi.isOpen();
   audio.getRider = () => (paused() ? null : rider);
   let wasPaused = false;
   function toggleMusic() {
@@ -257,15 +265,17 @@ async function start() {
     const musicBefore = music.isOpen();   // panel otwarty w tym kroku z menu nie dostaje tego samego A
     if (pausedBefore) menuPad();
     if (musicBefore && sources.isActive('gamepad')) music.pad(input);
+    if (multi.isOpen() && sources.isActive('gamepad')) multi.pad(input);
     if (mapOpen()) {
       // duża mapa: Start, ≡ albo B zamyka; muzyka i menu nie otwierają się na niej
       if (input.pressed.menu || input.pressed.grab) minimap.close();
     } else if (input.pressed.menu) {
-      if (music.isOpen()) music.close();
+      if (multi.isOpen()) multi.close();
+      else if (music.isOpen()) music.close();
       else if (menu.isOpen()) menu.close();
       else menu.open();
     }
-    if (input.pressed.music && !mapOpen()) toggleMusic();
+    if (input.pressed.music && !mapOpen() && !multi.isOpen()) toggleMusic();
     const now = paused();
     if (wasPaused && !now) {
       // po wznowieniu nie przenosimy zatrzasków z czasu pauzy
@@ -335,10 +345,11 @@ async function start() {
     }
     model.apply(computePose(rider, tricks.pose, P, pose, frameDt), rider, prev, alpha);
     model.placeShadow(world);
+    const others = multi.update(rider, pose, camera, window.innerWidth, window.innerHeight);   // zdalni riderzy
     drawCarried(alpha);
     carryUi();
     hud.setBalance(planMode ? null : rider.mode, rider.bal);
-    if (minimap) minimap.update(performance.now(), { x: fx, z: fz, heading: cam.heading, speed: rider.speed, marker: rider.marker, hidden: paused() });
+    if (minimap) minimap.update(performance.now(), { x: fx, z: fz, heading: cam.heading, speed: rider.speed, marker: rider.marker, hidden: paused(), others });
     built.updateVisibility(fx, fz);   // fx, fz = rider poza widokiem planu
     view3d.shadowFollow(fx, fz);
     view3d.render();

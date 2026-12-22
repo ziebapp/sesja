@@ -113,7 +113,7 @@ export function createMinimap(root, map, {
   let on = false, open = false;
   let radius = MM.radius, lastDraw = NaN;
   const due = createThrottle(MM.hz);
-  const last = { x: map.spawn ? map.spawn.p[0] : 0, z: map.spawn ? map.spawn.p[1] : 0, heading: 0, flag: null };
+  const last = { x: map.spawn ? map.spawn.p[0] : 0, z: map.spawn ? map.spawn.p[1] : 0, heading: 0, flag: null, others: null };
   // spots.json wczytuje się obok mapy; brak pliku daje mapę bez glifów spotów
   if (spots) setSpots(spots);
   else loadSpots(map.id, fetchFn).then(setSpots, () => setSpots([]));
@@ -133,7 +133,7 @@ export function createMinimap(root, map, {
     const w = Math.max(1, Math.floor(stage.clientWidth || innerWidth)), h = Math.max(1, Math.floor(stage.clientHeight || innerHeight));
     full.width = Math.round(w * k); full.height = Math.round(h * k);
     fullCtx.setTransform(k, 0, 0, k, 0, 0);
-    drawFullMap(fullCtx, image, { w, h, layer, markers, flag: last.flag, rider: last });
+    drawFullMap(fullCtx, image, { w, h, layer, markers, flag: last.flag, rider: last, others: last.others });
   }
 
   function setEnabled(v) {
@@ -144,10 +144,11 @@ export function createMinimap(root, map, {
   }
 
   const api = {
-    // Co klatkę. s: { x, z, heading, speed, marker: { x, z } | null, hidden }. Zwraca true, gdy narysowano.
+    // Co klatkę. s: { x, z, heading, speed, marker: { x, z } | null, hidden, others: [{ x, z, color }] | null }.
+    // others: pozostali gracze (gra wspólna). Zwraca true, gdy narysowano.
     update(now, s) {
       if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.z)) return false;
-      last.x = s.x; last.z = s.z; last.flag = s.marker || null;
+      last.x = s.x; last.z = s.z; last.flag = s.marker || null; last.others = s.others || null;
       if (Number.isFinite(s.heading)) last.heading = s.heading;
       if (s.hidden || open) return false;
       if (secrets.length) {
@@ -165,7 +166,7 @@ export function createMinimap(root, map, {
       lastDraw = now;
       const target = radiusForSpeed(s.speed);
       radius = dt > 0 ? approach(radius, target, dt, MM.zoomTau) : target;
-      drawMinimap(miniCtx, image, { size, x: last.x, z: last.z, heading: last.heading, radius, layer, markers, flag: last.flag });
+      drawMinimap(miniCtx, image, { size, x: last.x, z: last.z, heading: last.heading, radius, layer, markers, flag: last.flag, others: last.others });
       return true;
     },
     setEnabled,
