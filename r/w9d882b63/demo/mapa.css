@@ -1,0 +1,36 @@
+/* Podgląd mapy: dodatki do demo.css */
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;font-weight:700;
+  text-shadow:0 1px 3px rgba(0,0,0,.7);will-change:transform}
+.lbl.zone{font-size:20px;letter-spacing:.04em;text-transform:uppercase}
+.lbl.spawn{font-size:13px;color:#ffe2b8}
+.lbl.spot{font-size:12px;background:rgba(27,26,24,.55);padding:1px 6px;border-radius:9px}
+
+#loading{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);font-size:18px;font-weight:600;
+  background:rgba(27,26,24,.7);padding:10px 16px;border-radius:10px;text-align:center;max-width:90vw;white-space:pre-wrap}
+#loading.err{color:#ffb3a6}
+#loading[hidden]{display:none}
+
+#panel{position:absolute;left:calc(10px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));
+  pointer-events:auto;background:rgba(27,26,24,.68);border-radius:8px;padding:8px 10px;font-size:12.5px;
+  max-width:min(340px,86vw);font-variant-numeric:tabular-nums}
+#p-name{font-weight:700;font-size:15px}
+#p-draft{color:#ffd59e;margin:2px 0 4px}
+#p-counts{opacity:.9;margin-bottom:4px}
+#panel .row span:first-child{opacity:.75}
+#p-note{margin-top:4px;color:#ffe2b8}
+#p-draw{opacity:.6;margin-left:6px}
+#panel .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#panel button{font:600 12.5px system-ui,sans-serif;color:#1b1a18;background:#ffc58a;border:0;border-radius:6px;
+  padding:6px 9px;cursor:pointer;touch-action:manipulation}
+#panel button[hidden]{display:none}
+#attrib{position:absolute;right:calc(8px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom));
+  font-size:11px;background:rgba(27,26,24,.55);padding:2px 6px;border-radius:4px}
+#speed[hidden]{display:none}
+#help ul[hidden]{display:none}
+body.ride #panel{bottom:auto;top:calc(36px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:5px 8px}
+body.ride #p-counts,body.ride #p-draft{display:none}
+body.ride #hint{display:none}
+@media (max-width:700px){#panel{font-size:11.5px;padding:6px 8px}#p-counts,#p-draw{display:none}
+  body.ride #panel{left:auto;right:calc(10px + env(safe-area-inset-right));top:calc(42px + env(safe-area-inset-top));
+    transform:none;max-width:190px}}

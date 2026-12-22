@@ -1,0 +1,233 @@
+// Gra wspólna: spina pokój (mesh.js), zdalnych riderów (remotes.js), panel „Graj razem” i czat z resztą gry.
+// main.js woła createMultiplayer raz i update() co klatkę; cała logika sieci jest w src/net/.
+// Biblioteka połączeń wczytuje się dopiero przy wejściu do pokoju: gra solo nie łączy się z niczym.
+import { createMesh } from './mesh.js';
+import { createRemotes } from './remotes.js';
+import { loadPeerTransport } from './peer-transport.js';
+import { makeRoomId, normalizeRoomId, roomLink, withRoomParam, SLOT_COLORS, FULL_TEXT } from './room.js';
+import { cleanNick, cleanChat, encodeChat, encodeLine, createSnapshot, fillSnapshot, createBucket, SNAP_HZ, SNAP } from './protocol.js';
+import { initialNick, saveNick, defaultNick } from '../storage/nick.js';
+import { createRoomPanel, STATUS_TEXT } from '../ui/room-panel.js';
+import { createChat } from '../ui/chat.js';
+
+const SEND_MS = 1000 / SNAP_HZ;
+const TICK_MS = 1000;
+const TRICK_HOLD = 900;        // ms: nazwa triku nad głową u pozostałych
+const LINE_MIN = 2;            // linia od tylu trików trafia do pozostałych graczy
+const NOTE_MS = 5000;
+
+function makeSid() {
+  const bytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(bytes);
+  let s = '';
+  for (const b of bytes) s += 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36];
+  return s;
+}
+
+export const DEFAULT_ROOM = 'mrzeczsk';
+
+export function createMultiplayer({
+  root, params, storage = null, scene, world, bus, hud, isBlocked = () => false,
+  loadTransport = loadPeerTransport, now = () => performance.now(),
+}) {
+  const me = { sid: makeSid(), nick: initialNick(params.get('gracz'), storage), away: document.hidden };
+  // Jeden stały pokój ekipy: kto otwiera grę, jest w tej samej sesji. ?pokoj= daje inny pokój, ?solo wyłącza sieć.
+  let room = params.has('solo') ? '' : normalizeRoomId(params.get('pokoj') || DEFAULT_ROOM);
+  let mesh = null, timer = null, status = 'idle', joinSerial = 0;
+  let lastSend = -Infinity, trick = '', trickUntil = 0;
+  const snap = createSnapshot();
+  const chatOut = createBucket(5, 10000);
+  const warned = new Set();
+
+  const labels = document.createElement('div');
+  labels.className = 'mp-labels';
+  root.append(labels);
+  const remotes = createRemotes({ scene, labelRoot: labels });
+  const inRoom = () => status === 'online' || status === 'reconnecting';
+
+  const chat = createChat(root, {
+    canOpen: () => inRoom() && !isBlocked(),
+    onSend(text) {
+      const clean = cleanChat(text);
+      if (!clean || !mesh) return;
+      if (!chatOut.take(now())) { chat.push('Wolniej, za dużo wiadomości naraz', { ms: NOTE_MS }); return; }
+      mesh.broadcast(encodeChat(clean));
+      chat.push(clean, { nick: me.nick, color: SLOT_COLORS[mesh.slot] || '' });
+    },
+  });
+
+  const panel = createRoomPanel(root, {
+    onNick: setNick,
+    onCreate() { room = makeRoomId(); join(); },
+    onJoin() { join(); },
+    onLeave() { leave(); },
+  });
+
+  function players() {
+    if (!mesh || mesh.slot < 0) return [];
+    const list = [{ slot: mesh.slot, nick: me.nick, color: SLOT_COLORS[mesh.slot], state: 'me' }];
+    for (const p of mesh.peers()) list.push({ slot: p.slot, nick: p.nick, color: SLOT_COLORS[p.slot], state: !p.compatible ? 'old' : p.away ? 'away' : 'on' });
+    return list.sort((a, b) => a.slot - b.slot);
+  }
+  function refresh() {
+    panel.set({ status, room, nick: me.nick, link: room ? roomLink(location.href, room) : '', players: players() });
+    chat.setActive(inRoom());
+    document.body.classList.toggle('mp-on', inRoom());
+  }
+  function setStatus(s) {
+    if (status === s) return;
+    const before = status;
+    status = s;
+    if (s === 'failed') hud.showMessage(STATUS_TEXT.failed);
+    else if (s === 'full') hud.showMessage(FULL_TEXT);
+    else if (s === 'online' && before !== 'reconnecting') chat.push('Jesteś w pokoju. Enter: czat', { ms: NOTE_MS });
+    else if (s === 'online') chat.push('Połączenie z pokojem wróciło', { ms: NOTE_MS });
+    else if (s === 'reconnecting') chat.push('Ponowne łączenie…', { ms: NOTE_MS });
+    refresh();
+  }
+
+  function setNick(value) {
+    const clean = cleanNick(value);
+    if (clean === me.nick) return;
+    me.nick = clean;
+    saveNick(storage, clean);
+    if (mesh) mesh.announce();
+    refresh();
+  }
+
+  function setUrl(id) {
+    try { history.replaceState(history.state, '', withRoomParam(location.href, id)); } catch { /* np. plik otwarty z dysku */ }
+  }
+
+  function stopMesh() {
+    joinSerial++;
+    if (timer !== null) { clearInterval(timer); timer = null; }
+    if (mesh) { const m = mesh; mesh = null; m.leave(); }
+    remotes.clear();
+    warned.clear();
+  }
+
+  async function join() {
+    if (!room) return;
+    if (!me.nick) { me.nick = defaultNick(); saveNick(storage, me.nick); }
+    stopMesh();
+    const serial = joinSerial;
+    setUrl(room);
+    setStatus('loading');
+    refresh();
+    let transport;
+    try { transport = await loadTransport(); } catch (err) {
+      console.warn('Gra wspólna: biblioteka połączeń nie wczytała się', err);
+      if (serial === joinSerial) setStatus('failed');
+      return;
+    }
+    if (serial !== joinSerial) return;
+    const m = createMesh({
+      transport, room, now, self: () => me,
+      on: {
+        state(s) { if (mesh === m) setStatus(s === 'left' ? 'idle' : s); },
+        join(p) {
+          if (mesh !== m) return;
+          remotes.add(p);
+          chat.push(`${p.nick || 'Gracz'} wchodzi do pokoju`, { ms: NOTE_MS });
+          if (!p.compatible && !warned.has(p.sid)) {
+            warned.add(p.sid);
+            chat.push(`${p.nick || 'Gracz'} ma inną wersję gry: odświeżcie stronę`, { ms: NOTE_MS });
+          }
+          refresh();
+        },
+        leave(slot) {
+          if (mesh !== m) return;
+          chat.push(`${remotes.nick(slot)} wychodzi z pokoju`, { ms: NOTE_MS });
+          remotes.remove(slot);
+          refresh();
+        },
+        update(p) { if (mesh === m) { remotes.setInfo(p); refresh(); } },
+        message(slot, msg) {
+          if (mesh !== m) return;
+          if (msg.type === 's') remotes.push(slot, msg, now());
+          else if (msg.type === 'c') chat.push(msg.text, { nick: remotes.nick(slot), color: remotes.color(slot) });
+          else if (msg.type === 'k') chat.push(`${msg.text} ×${msg.count}`, { nick: remotes.nick(slot), color: remotes.color(slot), ms: NOTE_MS });
+        },
+      },
+    });
+    mesh = m;
+    m.start();
+    timer = setInterval(() => m.tick(now()), TICK_MS);
+  }
+
+  function leave() {
+    stopMesh();
+    room = null;
+    setUrl(null);
+    status = 'left';          // wymusza odświeżenie nawet przy powtórzonym stanie
+    setStatus('idle');
+  }
+
+  // Karta w tle: połączenie zostaje, pozostali widzą „nieobecny”. Po powrocie od razu sprawdzenie miejsc.
+  document.addEventListener('visibilitychange', () => {
+    me.away = document.hidden;
+    if (!mesh) return;
+    mesh.setAway(me.away);
+    if (!me.away) mesh.rescan();
+  });
+  window.addEventListener('online', () => { if (mesh) mesh.rescan(); });
+  // Zamknięcie karty: pożegnanie, żeby rider zniknął u pozostałych od razu. Powrót z pamięci przeglądarki: ponowne wejście.
+  window.addEventListener('pagehide', () => { if (mesh) { stopMesh(); status = 'idle'; } });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && room && !mesh) join(); });
+
+  // Enter otwiera czat (w menu i panelach Enter jest przechwycony wcześniej i tu nie dochodzi).
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (chat.open()) e.preventDefault();
+  });
+
+  if (bus) {
+    bus.on('trickDone', (e) => { trick = e.name || ''; trickUntil = now() + TRICK_HOLD; });
+    bus.on('lineEnd', (e) => {
+      if (mesh && e.reason === 'clean' && e.count >= LINE_MIN && mesh.count() > 0) mesh.broadcast(encodeLine(e.text, e.count));
+    });
+  }
+
+  const api = {
+    open(opts) { refresh(); panel.open(opts); },
+    close() { panel.close(); },
+    isOpen: () => panel.isOpen(),
+    isTyping: () => chat.isTyping(),
+    pad(input) { panel.pad(input); },
+    // Co klatkę (po narysowaniu lokalnego ridera): wysyłka migawki 13 razy na sekundę i obraz pozostałych.
+    // Zwraca kropki graczy na minimapę i dużą mapę (ta sama tablica co klatkę; pusta poza pokojem).
+    // frozen: gra u nas stoi (menu, duża mapa); wysyłka i odbiór idą dalej, ale rider idzie w świat bez prędkości,
+    // żeby u pozostałych nie dojeżdżał z rozpędu w miejscu, w którym u nas zamarł.
+    update(rider, pose, camera, w, h, frozen = false) {
+      const t = now();
+      if (mesh && t - lastSend >= SEND_MS && mesh.count() > 0 && !me.away) {
+        lastSend = t;
+        fillSnapshot(snap, t, rider, pose, t < trickUntil ? trick : '');
+        if (frozen) snap[SNAP.VX] = snap[SNAP.VY] = snap[SNAP.VZ] = 0;
+        mesh.broadcast(JSON.stringify(snap));
+      }
+      return remotes.update(t, camera, world, w, h);
+    },
+    // Rider przeniesiony (duża mapa): następna klatka wysyła migawkę od razu, bez czekania na takt wysyłki.
+    // U pozostałych odstęp większy niż INTERP.snapDist daje skok zamiast przejazdu przez miasto.
+    moved() { lastSend = -Infinity; },
+    join, leave,
+    get status() { return status; },
+    get room() { return room; },
+    get nick() { return me.nick; },
+    get slot() { return mesh ? mesh.slot : -1; },
+    players,
+    remotes,
+    chat,
+  };
+
+  // Link z pokojem: wejście od razu, gdy nick jest znany; inaczej panel z pytaniem o nick.
+  refresh();
+  if (room) {
+    if (me.nick) join();
+    else api.open({ focusNick: true });
+  }
+  return api;
+}
