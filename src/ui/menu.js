@@ -2,10 +2,15 @@
 // najlepsza linia sesji, podpis OSM. Obsługa myszą i dotykiem (DOM), klawiaturą
 // (strzałki, Enter) i padem przez navigate()/select() wołane z main.js.
 import { QUALITIES, STANCES } from '../storage/settings.js';
+import { TEMPOS } from '../vehicles/tempo.js';
+import { SLOWMO_MODES } from '../core/timescale.js';
 
 const QUALITY_TEXT = { auto: 'automatyczna', low: 'niska', medium: 'średnia', high: 'wysoka' };
 const STANCE_TEXT = { regular: 'regular (lewa z przodu)', goofy: 'goofy (prawa z przodu)' };
 const ON_OFF = { true: 'włączone', false: 'wyłączone' };
+const TEMPO_TEXT = { real: 'Realne', fast: 'Szybkie', turbo: 'Turbo' };
+const SLOWMO_TEXT = { off: 'Wyłączone', light: 'Lekkie', strong: 'Mocne' };
+const MINIMAP_TEXT = { true: 'Włączona', false: 'Wyłączona' };
 const CHEATS = {
   keyboard: [
     ['← →', 'skręt, w powietrzu obrót'], ['↑', 'odpych (z samym odpychaniem: szybciej)'], ['↓', 'hamulec'],
@@ -13,7 +18,7 @@ const CHEATS = {
     ['D / Spacja', 'ollie: przytrzymaj i puść'], ['F', 'flip'], ['G', 'grab'], ['S', 'grind (przy murku, railu)'],
     ['Q / E', 'obrót w powietrzu'], ['E', 'przenieś / postaw ławkę'],
     ['2 4 6 8 (numeryczna)', 'ollie, flip, grab, grind'],
-    ['T', 'znacznik'], ['R', 'powrót do znacznika'], ['M', 'muzyka'], ['Esc', 'menu'],
+    ['T', 'znacznik'], ['R', 'powrót do znacznika'], ['M', 'muzyka'], ['N', 'mapa miasta'], ['Esc', 'menu'],
   ],
   gamepad: [
     ['Lewa gałka', 'skręt, obrót, balans'], ['RT / LT', 'odpych / hamulec'], ['A', 'ollie'],
@@ -27,6 +32,7 @@ const CHEATS = {
     ['Przyciski z prawej', 'dół skok, lewo flip, prawo grab, góra grind'],
     ['Ławka nad przyciskami', 'przenieś / postaw ławkę (przy ławce)'],
     ['Ikony u góry', 'znacznik, powrót, muzyka, menu'],
+    ['Minimapa w rogu', 'dotknij: mapa miasta'],
   ],
 };
 
@@ -124,6 +130,9 @@ export function createMenu(root, { settings, onChange = () => {}, getBest = () =
   choice('Noga', 'stance', STANCES, STANCE_TEXT);
   slider('Ułatwienie balansu (niżej łatwiej)', 'balanceAssist', 0.5, 1, 0.05, v => v.toFixed(2).replace('.', ','));
   choice('Samo odpychanie', 'autoPush', [true, false], ON_OFF);
+  choice('Tempo', 'tempo', TEMPOS, TEMPO_TEXT);
+  choice('Zwolnione tempo przy triku', 'slowmo', SLOWMO_MODES, SLOWMO_TEXT);
+  choice('Minimapa', 'minimap', [true, false], MINIMAP_TEXT);
   const back = action('Wróć do gry', () => api.close());
 
   function setFocus(i) {

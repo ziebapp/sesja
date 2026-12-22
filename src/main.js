@@ -6,6 +6,7 @@ import { createFollowCam, stepFollowCam } from './scene/camera.js';
 import { createRider } from './physics/ride.js';
 import { createCarry, cancelCarry, stepPlay } from './physics/carry.js';
 import { VEHICLES, CARRY } from './vehicles/params.js';
+import { applyTempo } from './vehicles/tempo.js';
 import { createTricks } from './tricks/tricks.js';
 import { createCombo } from './tricks/combo.js';
 import { createRaw, createInput, stepInput } from './input/input.js';
@@ -14,8 +15,10 @@ import { attachKeyboard } from './input/keyboard.js';
 import { pollGamepad } from './input/gamepad.js';
 import { createBus } from './core/bus.js';
 import { createLoop } from './core/loop.js';
+import { createTimeScale, updateTimeScale } from './core/timescale.js';
 import { createHud } from './ui/hud.js';
 import { createMenu, createMusicPanel } from './ui/menu.js';
+import { createMinimap } from './ui/minimap.js';
 import { createSfx, gestureUnlocksAudio } from './audio/sfx.js';
 import { createPlaylist } from './audio/playlist.js';
 import { createLibrary } from './audio/library.js';
@@ -143,6 +146,11 @@ async function start() {
   const g = {};
   const sy = world.probeGround(sx, dbgAt ? 60 : 5, sz, 0, dbgAt ? 120 : 20, g) ? g.y : 0;
   const P = { ...VEHICLES.skateboard, balanceAssist: settings.balanceAssist, autoPush: settings.autoPush };
+  // Tempo jazdy z ustawień: podmienia drive i steer w tym samym obiekcie P, więc zmiana w menu działa
+  // od następnego kroku fizyki i nie rusza ridera.
+  const setTempo = (tempo) => { const T = applyTempo(VEHICLES.skateboard, tempo); P.drive = T.drive; P.steer = T.steer; };
+  setTempo(settings.tempo);
+  const timeScale = createTimeScale(settings.slowmo);   // zwolnione tempo przy triku
   const stanceOf = st => (st.stance === 'goofy' ? -1 : 1);
   const rider = createRider(P, { x: sx, y: sy, z: sz, yaw: syaw, stanceSign: stanceOf(settings) });
   const tricks = createTricks(SKATEBOARD_TRICKS);
@@ -167,7 +175,10 @@ async function start() {
       if (key === 'sfxVolume') sfx.setVolume(next.sfxVolume);
       if (key === 'musicVolume') player.setVolume(next.musicVolume);
       if (key === 'balanceAssist') P.balanceAssist = next.balanceAssist;
+      if (key === 'tempo') setTempo(next.tempo);
+      if (key === 'slowmo') timeScale.mode = next.slowmo;
       if (key === 'autoPush') P.autoPush = next.autoPush;
+      if (key === 'minimap' && minimap) minimap.setEnabled(next.minimap);
       if (!saveSettings(storage, next)) hud.showMessage('Ustawienia działają do zamknięcia karty');
     },
   });
@@ -192,17 +203,26 @@ async function start() {
   });
   menu.addItem('Muzyka', () => { menu.close(); music.open(); });
 
+  // Minimapa w rogu i duża mapa miasta (N albo dotknięcie minimapy); w widoku planu jej nie ma.
+  const minimap = planMode ? null : createMinimap(ui, map, {
+    enabled: settings.minimap, storage,
+    canOpen: () => !menu.isOpen() && !music.isOpen(),
+    onDiscover: (spot) => { if (spot) hud.showMessage(`Nowe miejsce na mapie: ${spot.name}`); },
+  });
+  const mapOpen = () => !!minimap && minimap.isOpen();
+
   if (params.has('debug')) {
     view3d.riderModel = model;
     window.__sesja = { rider, input, raw, tricks, combo, carry, world, map, perf, menu, touch, sfx, player, music,
       getSettings: () => settings };
+    Object.defineProperty(window.__sesja, 'timeScale', { get: () => timeScale.scale, enumerable: true });
   }
 
   const at = (params.get('cam') || '').split(',').map(Number);
   [plan.x, plan.z] = at.length === 2 && at.every(Number.isFinite) ? at : map.spawn.p;
 
   // Wstrzymanie: menu i panel muzyki.
-  const paused = () => menu.isOpen() || music.isOpen();
+  const paused = () => menu.isOpen() || music.isOpen() || mapOpen();
   audio.getRider = () => (paused() ? null : rider);
   let wasPaused = false;
   function toggleMusic() {
@@ -230,12 +250,15 @@ async function start() {
     const musicBefore = music.isOpen();   // panel otwarty w tym kroku z menu nie dostaje tego samego A
     if (pausedBefore) menuPad();
     if (musicBefore && sources.isActive('gamepad')) music.pad(input);
-    if (input.pressed.menu) {
+    if (mapOpen()) {
+      // duża mapa: Start, ≡ albo B zamyka; muzyka i menu nie otwierają się na niej
+      if (input.pressed.menu || input.pressed.grab) minimap.close();
+    } else if (input.pressed.menu) {
       if (music.isOpen()) music.close();
       else if (menu.isOpen()) menu.close();
       else menu.open();
     }
-    if (input.pressed.music) toggleMusic();
+    if (input.pressed.music && !mapOpen()) toggleMusic();
     const now = paused();
     if (wasPaused && !now) {
       // po wznowieniu nie przenosimy zatrzasków z czasu pauzy
@@ -308,6 +331,7 @@ async function start() {
     drawCarried(alpha);
     carryUi();
     hud.setBalance(planMode ? null : rider.mode, rider.bal);
+    if (minimap) minimap.update(performance.now(), { x: fx, z: fz, heading: cam.heading, speed: rider.speed, marker: rider.marker, hidden: paused() });
     built.updateVisibility(fx, fz);   // fx, fz = rider poza widokiem planu
     view3d.shadowFollow(fx, fz);
     view3d.render();
@@ -318,11 +342,16 @@ async function start() {
   function frame(now) {
     frameDt = last === null ? 0 : Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
+    // Zwolnione tempo: skala liczona z czasu rzeczywistego mnoży czas podawany pętli; frameDt staje się
+    // czasem symulacji (animacja ridera i kamera idą za symulacją), dźwięk i HUD zostają w czasie rzeczywistym.
+    const realDt = frameDt;
+    const scale = paused() ? 1 : updateTimeScale(timeScale, realDt, rider);
+    frameDt *= scale;
     pollGamepad(raw, getGamepads, sources);
     if (touch) touch.update();
     const t0 = performance.now();
-    loop.tick(now);
-    sfx.update(frameDt);
+    loop.tick(now, scale);
+    sfx.update(realDt);
     const ms = performance.now() - t0;
     perf.frames++;
     perf.frameMs += (ms - perf.frameMs) / Math.min(perf.frames, 120);

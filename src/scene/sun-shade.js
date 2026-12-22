@@ -33,15 +33,15 @@ float sesjaSunAt(vec3 wp) {
   float s = sesjaLm(wp.xz).b * ${f(H_SPAN)} - ${f(LM.heightOff)};
   return 1.0 - (1.0 - smoothstep(s - 0.35, s - 0.05, wp.y)) * sesjaFar(wp.xz);
 }
-// Widoczność słońca na podłożu: pokrycie cienia budynków (R) i małej architektury z drzewami (G).
+// Widoczność słońca na podłożu: pokrycie cienia budynków (R, ostre) i małej architektury z drzewami (G, miękkie).
 // mpp: metry na piksel — z daleka krawędź mięknie zamiast migotać.
 float sesjaSunGround(vec4 lm, vec2 xz, float mpp) {
   float w = clamp(mpp * ${f(0.6 / LM.texel)}, 0.06, 0.45);
   float a = smoothstep(0.5 - w, 0.5 + w, lm.r) * sesjaFar(xz);
-  // G: bryły obiektów i plamy koron, ten sam próg; odrobinę miększa krawędź niż przy budynkach
-  float wg = max(w, 0.1);
-  float b = smoothstep(0.5 - wg, 0.5 + wg, lm.g) * 0.94;
-  return 1.0 - max(a, b);
+  // G: bryły obiektów powyżej progu 0,5 (ostro), drzewa w dolnej części zakresu (miękko, prześwity)
+  float b = smoothstep(0.5 - w, 0.5 + w, lm.g);
+  float t = smoothstep(0.06, ${f(LM.treeMax / 255 * 0.85)}, lm.g) * 0.82;
+  return 1.0 - max(a, max(b, t));
 }
 `;
 

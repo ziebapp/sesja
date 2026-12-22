@@ -1,6 +1,8 @@
 // Ustawienia gracza w localStorage (klucz sesja.settings). Bez API przeglądarki:
 // storage wstrzykiwany. Każde pole spoza zakresu, inna wersja, zły JSON albo wyjątek
 // ze storage dają wartość domyślną; nic tu nie rzuca.
+import { TEMPOS, TEMPO_DEFAULT } from '../vehicles/tempo.js';
+import { SLOWMO_MODES, SLOWMO_DEFAULT } from '../core/timescale.js';
 
 export const KEY = 'sesja.settings';
 export const VERSION = 1;
@@ -9,6 +11,8 @@ export const STANCES = ['regular', 'goofy'];
 
 export const DEFAULTS = Object.freeze({
   v: VERSION, quality: 'auto', sfxVolume: 0.8, musicVolume: 0.6, balanceAssist: 1, stance: 'regular', autoPush: true,
+  tempo: TEMPO_DEFAULT, slowmo: SLOWMO_DEFAULT,
+  minimap: true,
 });
 
 const range = (lo, hi) => v => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -20,6 +24,9 @@ const VALID = {
   balanceAssist: range(0.5, 1),
   stance: oneOf(STANCES),
   autoPush: v => typeof v === 'boolean',   // brak pola w starszym zapisie → domyślne true
+  tempo: oneOf(TEMPOS),
+  slowmo: oneOf(SLOWMO_MODES),
+  minimap: v => typeof v === 'boolean',    // brak pola w starszym zapisie → domyślne true
 };
 
 export function sanitizeSettings(src) {

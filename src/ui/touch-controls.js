@@ -78,7 +78,7 @@ export function mountTouchControls(root, raw, sources) {
     if (!on) mapper.cancelAll();
   }
 
-  const inMenu = e => e.target && e.target.closest && e.target.closest('.menu');
+  const inMenu = e => e.target && e.target.closest && e.target.closest('.menu,.minimap');   // minimapa: dotknięcie otwiera mapę, nie gałkę
 
   function onDown(e) {
     if (e.pointerType !== 'touch' || inMenu(e)) return;
