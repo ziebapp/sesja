@@ -1,5 +1,6 @@
 import { loadMap } from './map/load.js';
 import { buildMapMeshes } from './map/build.js';
+import { loadTextures, setTextureQuality } from './scene/textures.js';
 import { createWorld } from './map/world.js';
 import { createScene } from './scene/scene.js';
 import { createFollowCam, stepFollowCam } from './scene/camera.js';
@@ -44,6 +45,9 @@ let storage = null;
 try { storage = window.localStorage; } catch { storage = null; }
 let settings = loadSettings(storage);
 const view3d = createScene(canvas, params.get('q') || settings.quality);
+// tekstury fasad i dachów: w tle; bez nich (albo przy ?notex) budynki rysuje sam shader
+if (!params.has('notex')) loadTextures(view3d.renderer, view3d.quality);
+view3d.onQuality = (level) => setTextureQuality(view3d.renderer, level);
 const { scene, camera } = view3d;
 if (params.has('debug')) window.sesja = view3d;
 

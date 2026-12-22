@@ -155,7 +155,7 @@ export function createScene(canvas, quality = 'auto') {
   const lightUp = dir.clone().cross(lightRight).normalize();
   const tmp = new THREE.Vector3();
 
-  const api = { renderer, scene, camera, quality: 'high', setQuality, resize, render, shadowFollow };
+  const api = { renderer, scene, camera, quality: 'high', setQuality, resize, render, shadowFollow, onQuality: null };
 
   let requested = quality;
   let meter = null;
@@ -187,6 +187,7 @@ export function createScene(canvas, quality = 'auto') {
     renderer.setPixelRatio(pixelRatioFor(level, window.devicePixelRatio));
     api.quality = level;
     resize();
+    if (api.onQuality) api.onQuality(level);
   }
 
   function resize() {

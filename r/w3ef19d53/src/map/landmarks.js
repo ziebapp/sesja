@@ -6,6 +6,7 @@
 //   detail — siatka detali strefy (nie rzuca cienia): pilastry, gzymsy, lukarny, zegary, latarnie, maszty.
 import { hexToRgb, srgbToLinear, glslVec3 } from '../scene/palette.js';
 import { fnv1a } from '../core/rng.js';
+import { TEX, stripAttr, wallStrips } from './facade-tex.js';
 
 const lin = (h) => hexToRgb(h).map(srgbToLinear);
 const UP = [0, 1, 0];
@@ -20,7 +21,7 @@ export const LOOK = {
   pastel: [0xeeeae0, 0xeadfc0, 0xe6cf8a, 0xd6a85c, 0xdfb3a4, 0xbdbab2],   // biel, krem, żółć, ochra, róż, szarość
   trim: 0xf2ede2, plinth: 0x8b8882,
   townhall: { wall: 0xecd0c3, slate: 0x363c42, lantern: 0xd9d2c2, door: 0x3b2c22 },
-  church: { wall: 0xd3a55e, trim: 0xead9b2, patina: 0x6fa08a, door: 0x2f5a44, dark: 0x1d1b19 },
+  church: { wall: 0xcb9850, trim: 0xead9b2, patina: 0x6fa08a, door: 0x2f5a44, dark: 0x1d1b19 },
   lamp: { post: 0x17181a, glass: 0xffd9a0 },
   flag: { pole: 0xb9bcc0, white: 0xf4f2ee, red: 0xc8202c },
   dormer: { w: 1.25, wall: 1.15, gable: 0.45, step: 4.4, inset: 1.1 },
@@ -35,7 +36,8 @@ const C = {
   pole: lin(LOOK.flag.pole), white: lin(LOOK.flag.white), red: lin(LOOK.flag.red),
 };
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-const V = (col, kind, a = [0, 0, 0, 0], mat = 0, seed = 0) => [...col, ...a, kind, mat, seed];
+// Atrybuty wierzchołka: kolor, aBld, aBld2 i aTex (pasy atlasu fasad albo tekstura powtarzalna, facade-tex.js).
+const V = (col, kind, a = [0, 0, 0, 0], mat = 0, seed = 0, tex = TEX.NONE) => [...col, ...a, kind, mat, seed, ...tex];
 
 // --- geometria na płaszczyźnie -------------------------------------------------------------
 
@@ -129,7 +131,7 @@ export function addPitchedRoof(buf, { tris, fr, eave, rise, color, seed = 0 }) {
       const P = poly.map(([x, z]) => [x, eave + roofRise(fr, rise, x, z), z]);
       const A = poly.map(([x, z]) => {
         const [s, t] = fr.st(x, z);
-        return V(color, KIND.ROOF, [s - fr.s0, (fr.half - Math.abs(t - fr.tm)) * k, slope, sign], 0, seed);
+        return V(color, KIND.ROOF, [s - fr.s0, (fr.half - Math.abs(t - fr.tm)) * k, slope, sign], 0, seed, TEX.TILE);
       });
       for (let i = 1; i + 1 < P.length; i++) { buf.tri(P[0], P[i], P[i + 1], UP, A[0], A[i], A[i + 1]); n++; }
     }
@@ -329,6 +331,9 @@ export const townhallBays = (len, door) => {
   return n;
 };
 
+// Obraz ściany ratusza: długa (wzdłuż kalenicy) od 12 m, szczytowa od 9 m; krótsze ściany rysuje shader.
+export const townhallFamily = (len, along) => (along ? (len >= 12 ? 'ratuszDluga' : null) : (len >= 9 ? 'ratuszSzczyt' : null));
+
 function townhall(b, { main, detail, triangulate }) {
   const ring = simplifyRing(b.outer), H = b.h, rise = b.roof.rise, lm = b.lm;
   const fr = roofFrame(ring, b.roof.a);
@@ -337,9 +342,13 @@ function townhall(b, { main, detail, triangulate }) {
   for (const e of edges) {
     const door = e === front, nb = townhallBays(e.len, door);
     const want = [e.n[0], 0, e.n[1]];
-    wall(main, e.a, e.b, 0, H, want, (u, v, len) => V(C.thWall, KIND.TOWNHALL, [u, v, len, H], door ? -nb : nb, seed));
-    // pilastry wielkiego porządku: od cokołu do fryzu, w osiach podziału pól
     const dx = (e.b[0] - e.a[0]) / e.len, dz = (e.b[1] - e.a[1]) / e.len;
+    // tekstura: ściana długa (wzdłuż kalenicy) w całości jednym obrazem, szczytowa obrazem ściany pod tympanonem
+    const family = townhallFamily(e.len, Math.abs(dx * fr.ux + dz * fr.uz) > 0.7);
+    const tex = family ? stripAttr(family, 0, 1, 1) : TEX.PLASTER;
+    wall(main, e.a, e.b, 0, H, want, (u, v, len) => V(C.thWall, KIND.TOWNHALL, [u, v, len, H], door ? -nb : nb, seed, tex));
+    if (family) continue;                                   // pilastry i okna są w obrazie
+    // ściana bez tekstury: pilastry wielkiego porządku od cokołu do fryzu, w osiach podziału pól
     for (let k = 0; k <= nb; k++) {
       const u = Math.min(e.len - P.w / 2, Math.max(P.w / 2, k * e.len / nb));
       const p = (du, out) => [e.a[0] + dx * (u + du) + e.n[0] * out, e.a[1] + dz * (u + du) + e.n[1] * out];
@@ -359,7 +368,8 @@ function townhall(b, { main, detail, triangulate }) {
   // dach z okapem wysuniętym przed gzyms i tympanony na krótkich ścianach
   const tile = C.tile[0];
   addPitchedRoof(main, { tris: toTris(offsetRing(ring, LOOK.overhang), triangulate), fr, eave: H, rise, color: tile, seed });
-  addGables(main, { rings: [ring], fr, eave: H, rise, attr: (u, v, len) => V(C.thWall, KIND.GABLE, [u, v, len, rise], 1, seed) });
+  addGables(main, { rings: [ring], fr, eave: H, rise,
+    attr: (u, v, len) => V(C.thWall, KIND.GABLE, [u, v, len, rise], 1, seed, townhallFamily(len, false) ? stripAttr('ratuszTympanon', 0, 1, 1) : TEX.NONE) });
 
   // wieża: trzon z zegarami, gzyms, hełm barokowy z latarnią i iglicą
   const tw = lm.tower;
@@ -400,9 +410,14 @@ function church(b, { main, detail, triangulate }) {
   const ring = simplifyRing(b.outer), H = b.h, rise = b.roof.rise, lm = b.lm;
   const fr = roofFrame(ring, b.roof.a);
   const seed = 0.61;
+  let start = 0;
   for (const e of edgesOf(ring)) {
     const nb = Math.max(1, Math.round(e.len / 5.2));
-    wall(main, e.a, e.b, 0, H, [e.n[0], 0, e.n[1]], (u, v, len) => V(C.chWall, KIND.CHURCH, [u, v, len, H], nb, seed));
+    // tekstura: przęsła ściany kościoła jedno za drugim (kolejne wycinki obrazu)
+    const strips = wallStrips(e.len, H, 'kosciol');
+    const tex = strips ? stripAttr('kosciol', start, strips.n, strips.vFrac) : TEX.PLASTER;
+    if (strips) start += strips.n;
+    wall(main, e.a, e.b, 0, H, [e.n[0], 0, e.n[1]], (u, v, len) => V(C.chWall, KIND.CHURCH, [u, v, len, H], nb, seed, tex));
   }
   corniceBand(detail, ring, 0.3, H - 0.45, H, C.chTrim);
   // okap tylko minimalny: wieża stoi w licu ściany szczytowej

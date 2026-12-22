@@ -8,7 +8,7 @@ import { TREE_TRUNK, LAMP_R } from './world.js';
 import { Surface } from '../vehicles/params.js';
 import { fnv1a } from '../core/rng.js';
 import {
-  SURFACE_COLORS, CONCRETE, WINDOW, ROOF_COLORS, FACADE, TREE, RAILING, PAINT, KERB, hexToRgb, srgbToLinear, glslVec3, sunDirection,
+  SURFACE_COLORS, CONCRETE, WINDOW, FACADE, TREE, RAILING, PAINT, KERB, hexToRgb, srgbToLinear, glslVec3, sunDirection,
 } from '../scene/palette.js';
 import { bakeLightmap, LM } from '../scene/lightmap.js';
 import { roadMarkings } from '../scene/markings.js';
@@ -16,8 +16,11 @@ import { gridAngle } from '../scene/joints.js';
 import { GLSL_SHADE, shadeUniforms, patchShade, setLightmap } from '../scene/sun-shade.js';
 import {
   LANDMARKS, KIND as LM_KIND, LOOK as LM_LOOK, GLSL_LANDMARKS, roofFrame, addPitchedRoof, addGables, addDormers, shadowExtras,
-  addPeriodLamp, addFlagpole,
+  addPeriodLamp, addFlagpole, pointInRing,
 } from './landmarks.js';
+import { TEX, TILING_M, facadeFamily, planWalls, familyColor, startOf, stripAttr, graffitiWalls } from './facade-tex.js';
+import { ATLAS } from './facade-atlas.js';
+import { TEXTURES } from '../scene/textures.js';
 
 const EPS = 1e-9;
 const DROP = { run: 0.6 };                    // klin obniżenia 1:5 wsunięty w jezdnię
@@ -41,8 +44,6 @@ const COL = {
   lampPost: hex(0x34383c), lampHead: hex(0xffd59a), benchTop: hex(0x9a7043), benchSide: hex(0x5e4630),
   rail: hex(RAILING.color), trunkBark: hex(TREE.trunk),
 };
-// Dachy ceglaste według `tint` (paleta złotej godziny).
-const ROOFS = ROOF_COLORS.map(hex);
 const darken = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 // Tynk budynków według `tint` (0..7).
 const PLASTER = FACADE.plaster.map(hex);
@@ -591,8 +592,8 @@ function buildGround(map, zoneOf, grounds, col, split) {
 // Rodzaje budynków bez okien (ściany gospodarcze) i takie, które zawsze są z cegły.
 const UTILITY = new Set(['garage', 'shed', 'outbuilding', 'barn', 'warehouse', 'industrial', 'service', 'ruins', 'water_tower', 'transportation']);
 const ALWAYS_BRICK = new Set(['church', 'presbytery', 'industrial', 'warehouse', 'water_tower', 'ruins']);
-const FLAT_ROOF = new Set(['apartments', 'retail', 'office', 'school', 'public', 'government', ...UTILITY]);
-const ROOF_FLAT = [0x6b6763, 0x5e5d5c, 0x77726c].map(hex);
+// Dach płaski: ciemnoszara papa.
+const ROOF_FLAT = [0x3f3f41, 0x47474a, 0x3a3b3d].map(hex);
 
 // Wygląd budynku ze stałego hasha jego id: materiał ściany, parter z witrynami, kolor ściany i dachu.
 export function facadeStyle(b) {
@@ -603,28 +604,64 @@ export function facadeStyle(b) {
   const kind = UTILITY.has(b.kind) ? 3 : (b.kind === 'retail' || (b.h >= 7 && r(10) < 0.3)) ? 2 : 1;
   const wall = brick ? BRICK[t % BRICK.length] : PLASTER[t % PLASTER.length];
   const tone = 0.88 + 0.24 * r(20);
-  const roof = (FLAT_ROOF.has(b.kind) || b.h > 14 ? ROOF_FLAT[t % ROOF_FLAT.length] : ROOFS[t % ROOFS.length]).map((c) => c * tone);
+  const roof = ROOF_FLAT[t % ROOF_FLAT.length].map((c) => c * tone);
   return { brick, kind, wall, roof, seed: r(5) };
 }
 
 // Dachówka dachów spadzistych według `tint`.
 const TILES = LM_LOOK.tile.map(hex);
 
+// Czy punkt leży w innym budynku niż `self` (ściana przyklejona do sąsiada nie dostaje fasady). Siatka 32 m.
+function makeOccluder(buildings) {
+  const CELL = 32, grid = new Map();
+  for (const b of buildings) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < b.outer.length; i += 2) { x0 = Math.min(x0, b.outer[i]); x1 = Math.max(x1, b.outer[i]); z0 = Math.min(z0, b.outer[i + 1]); z1 = Math.max(z1, b.outer[i + 1]); }
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
+      const k = `${cx},${cz}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(b);
+    }
+  }
+  return (x, z, self) => (grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) || []).some((b) => b !== self && pointInRing(b.outer, x, z));
+}
+
+const tinted = (c, k) => c.map((v) => Math.min(1, v * k));
+
 // Ściany i dach każdego budynku. Kolizja zawsze taka sama: ściany na obrysie do wysokości h i płaski wierzch.
 // Rysowanie: budynek charakterystyczny (b.lm) buduje landmarks.js, budynek z `roof` dostaje dach dwuspadowy
-// zamiast płaskiego (pierzeja `front` także lukarny i pastelowy tynk dzielony na kamienice), reszta bez zmian.
+// zamiast płaskiego (pierzeja `front` także lukarny). Ściany dostają pasy atlasu fasad według rodzaju i wysokości
+// budynku (facade-tex.js); bez wczytanych tekstur shader rysuje fasady jak dotąd (atrybuty aBld, aBld2 bez zmian).
 function buildBuildings(map, zoneOf, bufs, details, col) {
+  const occluded = makeOccluder(map.buildings);
+  const hidden = (b, ring, i) => {
+    const j = (i + 1) % (ring.length / 2);
+    const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+    const len = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / len * 0.8, nz = -(bx - ax) / len * 0.8;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    return occluded(mx + nx, mz + nz, b) || occluded(mx - nx, mz - nz, b);
+  };
+  const graffiti = new Map(graffitiWalls(map, (b, i) => !hidden(b, b.outer, i)).map((g) => [`${g.id}:${g.edge}`, g]));
   for (const b of map.buildings) {
     const id = zoneOf(...centroid(b.outer)), buf = bufs[id];
     const landmark = b.lm && LANDMARKS[b.lm.type];
     const st = facadeStyle(b), mat = st.brick ? 1 : 0;
     const kind = b.front ? LM_KIND.FRONT : st.kind, wallCol = b.front ? [1, 1, 1] : st.wall, wmat = b.front ? 0 : mat;
+    const family = landmark ? null : facadeFamily(b), start = startOf(b.id);
+    const fr = b.roof ? roofFrame(b.outer, b.roof.a) : null;
     const rings = [[b.outer, 1], ...(b.holes || []).map((h) => [h, -1])];
-    for (const [ring, dir] of rings) {
+    rings.forEach(([ring, dir], ri) => {
       const n = ring.length / 2;
       let area = 0;
       for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1]; }
       const sgn = Math.sign(area) * dir;
+      // fasada tylko na ścianach obrysu zewnętrznego: nie na zasłoniętych sąsiadem i nie na szczytowych pod dachem spadzistym
+      const plan = landmark ? null : planWalls(b, ring, family, (i) => {
+        if (ri > 0 || hidden(b, ring, i)) return true;
+        if (!fr) return false;
+        const j = (i + 1) % n, dx = ring[j * 2] - ring[i * 2], dz = ring[j * 2 + 1] - ring[i * 2 + 1];
+        return Math.abs(dx * fr.ux + dz * fr.uz) < 0.6 * Math.hypot(dx, dz);
+      }, start);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
@@ -634,11 +671,23 @@ function buildBuildings(map, zoneOf, bufs, details, col) {
         const A = [ax, 0, az], B = [bx, 0, bz], Bt = [bx, b.h, bz], At = [ax, b.h, az];
         col.quad(A, B, Bt, At, want, [SURF_RASTER, KIND.BUILDING]);
         if (landmark) continue;
+        const w = plan[i];
+        const c = w.color ? tinted(w.color, 1.15) : wallCol, k = w.plain ? 3 : kind, m = w.plain ? 0 : wmat;
         // aBld = (m wzdłuż tej ściany, m nad ziemią, długość ściany, wysokość budynku); aBld2 = (rodzaj, cegła, los)
-        const va = (uu, vv) => [...wallCol, uu, vv, len, b.h, kind, wmat, st.seed];
-        buf.quad(A, B, Bt, At, want, va(0, 0), va(len, 0), va(len, b.h), va(0, b.h));
+        const va = (uu, vv, tex = w.tex, u0 = 0, l = len) => [...c, uu - u0, vv, l, b.h, k, m, st.seed, ...tex];
+        const g = ri === 0 && graffiti.get(`${b.id}:${i}`);
+        if (!g) { buf.quad(A, B, Bt, At, want, va(0, 0), va(len, 0), va(len, b.h), va(0, b.h)); continue; }
+        // graffiti: środkowy czworokąt ściany z jednym pasem atlasu, boki bez zmian
+        const u0 = (len - g.width) / 2, cuts = [0, u0, u0 + g.width, len];
+        const at = (u, y) => [ax + (bx - ax) * u / len, y, az + (bz - az) * u / len];
+        for (let q = 0; q < 3; q++) {
+          const s = cuts[q], e = cuts[q + 1];
+          if (e - s < 0.01) continue;
+          const args = q === 1 ? [stripAttr('graffiti', 0, 1, 1), s, e - s] : [w.tex, 0, len];
+          buf.quad(at(s, 0), at(e, 0), at(e, b.h), at(s, b.h), want, va(s, 0, ...args), va(e, 0, ...args), va(e, b.h, ...args), va(s, b.h, ...args));
+        }
       }
-    }
+    });
     const tris = triangulate(b.outer, b.holes || []);
     for (const t of tris) {
       const [p0, p1, p2] = t.map(([x, z]) => [x, b.h, z]);
@@ -647,12 +696,13 @@ function buildBuildings(map, zoneOf, bufs, details, col) {
     }
     if (landmark) { landmark(b, { main: buf, detail: details[id], triangulate }); continue; }
     if (!b.roof) continue;
-    const fr = roofFrame(b.outer, b.roof.a), tone = 0.9 + 0.2 * st.seed;
+    const tone = 0.9 + 0.2 * st.seed;
     const tile = TILES[((b.tint ?? 0) % TILES.length + TILES.length) % TILES.length].map((c) => c * tone);
     addPitchedRoof(buf, { tris, fr, eave: b.h, rise: b.roof.rise, color: tile, seed: st.seed });
-    // szczyt: ten sam tynk co ściana pod nim (v ponad H)
+    // szczyt: gładki tynk w kolorze fasady (v ponad H)
+    const gcol = family ? tinted(familyColor(family, start), 1.15) : wallCol;
     addGables(buf, { rings: rings.map(([r]) => r), fr, eave: b.h, rise: b.roof.rise,
-      attr: (u, v, len) => [...wallCol, u, b.h + v + 0.02, len, b.h, kind, wmat, st.seed] });
+      attr: (u, v, len) => [...gcol, u, b.h + v + 0.02, len, b.h, family ? 3 : kind, family ? 0 : wmat, st.seed, ...(family ? TEX.PLAIN : TEX.BRICK)] });
     if (b.front) addDormers(details[id], { ring: b.outer, fr, eave: b.h, rise: b.roof.rise, roofColor: tile, seed: st.seed });
   }
 }
@@ -924,9 +974,32 @@ const linVec3 = (h) => glslVec3(hexToRgb(h).map(srgbToLinear));
 const GLSL_BUILDING = `
 varying vec4 vBld;
 varying vec3 vBld2;
+varying vec4 vTex;
 varying vec3 vSesjaW;
+uniform sampler2D uFacade;
+uniform sampler2D uTile;
+uniform sampler2D uPlaster;
+uniform sampler2D uBrick;
+uniform vec4 uTexOn;
 vec3 sesjaEmit = vec3(0.0);
 ${GLSL_NOISE}
+// Atlas fasad: prostokąty pasów (u0, v0, du, dv). Pas ściany: t = (pierwszy + 64 · liczba, początkowy, pasów na ścianie, część wysokości).
+const vec4 T_RECT[${ATLAS.rects.length}] = vec4[${ATLAS.rects.length}](${ATLAS.rects.map((r) => `vec4(${r.map((v) => v.toFixed(5)).join(', ')})`).join(',\n  ')});
+const vec3 T_TILE_AVG = ${glslVec3(ATLAS.tiling.dachowka.avg)};
+const vec3 T_PLASTER_AVG = ${glslVec3(ATLAS.tiling.tynk.avg)};
+vec3 sesjaStrip(vec4 b, vec4 t, vec2 gx, vec2 gy) {
+  float count = floor((t.x + 0.5) / 64.0), first = floor(t.x + 0.5 - count * 64.0);
+  float sw = b.z / max(t.z, 1.0);
+  float i = clamp(floor(b.x / sw), 0.0, t.z - 1.0);
+  vec4 r = T_RECT[int(first + mod(floor(t.y + 0.5) + i, max(count, 1.0)) + 0.5)];
+  vec2 f = vec2(clamp(b.x / sw - i, 0.0, 1.0), clamp(b.y / b.w, 0.0, 1.0) * t.w);
+  vec2 sc = vec2(r.z / sw, r.w * t.w / b.w);
+  gx *= sc; gy *= sc;
+  // ślad próbki najwyżej 8 tekseli atlasu: głębsze mipmapy mieszałyby sąsiednie wycinki (margines 8 px)
+  float m = max(length(gx), length(gy)), lim = ${(ATLAS.pad / ATLAS.size).toFixed(6)};
+  if (m > lim) { gx *= lim / m; gy *= lim / m; }
+  return textureGrad(uFacade, r.xy + f * r.zw, gx, gy).rgb;
+}
 ${GLSL_SHADE}
 const vec3 F_TRIM = ${linVec3(FACADE.trim)};
 const vec3 F_DARK = ${linVec3(FACADE.frameDark)};
@@ -979,6 +1052,39 @@ ${GLSL_LANDMARKS}
 vec3 sesjaFacade(vec3 base, vec4 b, vec3 k, vec3 wp) {
   float kind = k.x, seed = k.z; bool brick = k.y > 0.5;
   float mpp = max(length(fwidth(b.xy)), 1e-4);                          // przed rozgałęzieniami
+  vec2 gx = dFdx(b.xy), gy = dFdy(b.xy);
+  vec4 t = vTex;
+  // fasada z atlasu: zastępuje rysunek shaderem; jasność budynku z jego losu
+  if (t.x > 0.5 && uTexOn.x > 0.5) {
+    // z bliska drobne ziarno tynku przykrywa rozmycie powiększonej tekstury
+    float grain = (sesjaNoise(b.xy * 46.0) - 0.5) * sesjaFade(mpp / 0.012);
+    return sesjaStrip(b, t, gx, gy) * (0.93 + 0.12 * seed) * (1.0 + 0.09 * grain);
+  }
+  if (t.x < -0.5) {
+    if (t.x > -1.5) {
+      if (uTexOn.y > 0.5) {
+        // dachówka: rzędy poziomo (b.y rośnie w górę połaci), odcień budynku, gąsior na kalenicy
+        float tm = ${TILING_M.dachowka.toFixed(2)};
+        vec3 c = textureGrad(uTile, b.xy / tm, gx / tm, gy / tm).rgb * mix(vec3(1.0), base / T_TILE_AVG, 0.5);
+        c *= 0.9 + 0.18 * sesjaNoise(wp.xz * 0.45 + seed * 5.0);
+        return b.y > b.z - 0.22 ? c * 0.66 : c;
+      }
+    } else if (t.x > -2.5) {
+      float tm = ${TILING_M.tynk.toFixed(2)};
+      if (uTexOn.z > 0.5 && !brick) base *= textureGrad(uPlaster, b.xy / tm, gx / tm, gy / tm).rgb / T_PLASTER_AVG;
+      if (t.y > 0.5) {
+        // ściana boczna: sam tynk z zabrudzeniem przy ziemi i cokołem
+        vec3 w = sesjaWall(base, b.x, b.y, seed, false, mpp);
+        if (b.y > b.w + 0.01) return w;
+        w *= 1.0 - 0.16 * (1.0 - smoothstep(0.3, 2.4, b.y));
+        return b.y < 0.5 ? mix(w * 0.62, F_PLINTH, 0.35) * (b.y > 0.46 ? 0.8 : 1.0) : w;
+      }
+    } else if (uTexOn.w > 0.5) {
+      float tm = ${TILING_M.mur.toFixed(2)};
+      base = textureGrad(uBrick, b.xy / tm, gx / tm, gy / tm).rgb * (0.82 + 0.3 * seed);
+      brick = false;
+    }
+  }
   if (kind > 3.5 && (kind < 10.5 || kind > 11.5)) return sesjaLandmark(base, b, k, wp, mpp);
   if (kind < 0.5) {
     // dach: pasy pokrycia i zacieki
@@ -1072,9 +1178,10 @@ function buildingMaterial() {
   m.customProgramCacheKey = () => 'sesja-building';
   m.onBeforeCompile = (shader) => {
     shadeUniforms(shader);
-    shader.vertexShader = 'attribute vec4 aBld;\nattribute vec3 aBld2;\nvarying vec4 vBld;\nvarying vec3 vBld2;\nvarying vec3 vSesjaW;\n'
+    Object.assign(shader.uniforms, TEXTURES);
+    shader.vertexShader = 'attribute vec4 aBld;\nattribute vec3 aBld2;\nattribute vec4 aTex;\nvarying vec4 vBld;\nvarying vec3 vBld2;\nvarying vec4 vTex;\nvarying vec3 vSesjaW;\n'
       + shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\nvBld = aBld;\nvBld2 = aBld2;\nvSesjaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        '#include <begin_vertex>\nvBld = aBld;\nvBld2 = aBld2;\nvTex = aTex;\nvSesjaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     // cień z bryły cienia innych budynków: próbka 0,75 m przed ścianą (normalna z pochodnych położenia)
     shader.fragmentShader = GLSL_BUILDING + shader.fragmentShader.replace(
       '#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = sesjaFacade(diffuseColor.rgb, vBld, vBld2, vSesjaW);').replace(
@@ -1197,8 +1304,9 @@ export function buildMapMeshes(map) {
   const regions = zoneRegions(map);
   for (const id of ids) {
     grounds[id] = new Buf([['aKind', 3]]);
-    buildings[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3]]);
-    details[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3]]);
+    // aTex: pasy atlasu fasad albo tekstura powtarzalna (facade-tex.js); 0 = rysunek shaderem
+    buildings[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3], ['aTex', 4]]);
+    details[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3], ['aTex', 4]]);
     // stal: aPanel = (m wzdłuż, m od góry, wysokość panelu balustrady); zwykła geometria ma 0
     groups[id] = { stone: new Buf([['color', 3]]), steel: new Buf([['color', 3], ['aPanel', 3]]), wood: new Buf([['color', 3]]) };
     trees[id] = [];
