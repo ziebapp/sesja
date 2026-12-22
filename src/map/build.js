@@ -8,11 +8,16 @@ import { TREE_TRUNK, LAMP_R } from './world.js';
 import { Surface } from '../vehicles/params.js';
 import { fnv1a } from '../core/rng.js';
 import {
-  SURFACE_COLORS, WINDOW, ROOF_COLORS, FACADE, TREE, RAILING, PAINT, KERB, hexToRgb, srgbToLinear, glslVec3, sunDirection,
+  SURFACE_COLORS, CONCRETE, WINDOW, ROOF_COLORS, FACADE, TREE, RAILING, PAINT, KERB, hexToRgb, srgbToLinear, glslVec3, sunDirection,
 } from '../scene/palette.js';
 import { bakeLightmap, LM } from '../scene/lightmap.js';
 import { roadMarkings } from '../scene/markings.js';
+import { gridAngle } from '../scene/joints.js';
 import { GLSL_SHADE, shadeUniforms, patchShade, setLightmap } from '../scene/sun-shade.js';
+import {
+  LANDMARKS, KIND as LM_KIND, LOOK as LM_LOOK, GLSL_LANDMARKS, roofFrame, addPitchedRoof, addGables, addDormers, shadowExtras,
+  addPeriodLamp, addFlagpole,
+} from './landmarks.js';
 
 const EPS = 1e-9;
 const DROP = { run: 0.6 };                    // klin obniżenia 1:5 wsunięty w jezdnię
@@ -437,6 +442,15 @@ function makeZoneOf(map) {
   };
 }
 
+// Poziom podłoża pod punktem: wierzch bloku (kerbH) albo jezdnia (0).
+function blockLevel(map, p) {
+  const g = map.ground, byId = new Map((g?.kerbs || []).map((k) => [k.id, k.pts]));
+  for (const b of g?.blocks || []) {
+    if (pointInPoly(byId.get(b.outer), p[0], p[1]) && !b.holes.some((h) => pointInPoly(byId.get(h), p[0], p[1]))) return g.kerbH;
+  }
+  return 0;
+}
+
 const centroid = (pts) => {
   let x = 0, z = 0;
   const n = pts.length / 2;
@@ -511,9 +525,10 @@ function buildGround(map, zoneOf, grounds, col, split) {
   const kerbById = new Map(g.kerbs.map((k) => [k.id, k]));
   const gAttr = [0], colGround = [SURF_RASTER, KIND.GROUND];
   // wielokąt z teksturą nawierzchni: do strefy (pocięty), w całości do kolizji
-  const textured = (poly) => {
+  // attr: aKind = (0, kąt siatki dylatacji betonu, 0); jezdnia i kliny mają kąt 0
+  const textured = (poly, attr = gAttr) => {
     for (let i = 1; i + 1 < poly.length; i++) col.tri(poly[0], poly[i], poly[i + 1], UP, colGround);
-    for (const [id, q] of split(poly)) for (let i = 1; i + 1 < q.length; i++) grounds[id].tri(q[0], q[i], q[i + 1], UP, gAttr);
+    for (const [id, q] of split(poly)) for (let i = 1; i + 1 < q.length; i++) grounds[id].tri(q[0], q[i], q[i + 1], UP, attr);
   };
 
   // jezdnia y = 0: prostokąty stref i części łączników poza nimi
@@ -530,7 +545,9 @@ function buildGround(map, zoneOf, grounds, col, split) {
   // wierzchy bloków
   for (const block of g.blocks) {
     const outer = kerbById.get(block.outer).pts;
-    for (const t of triangulate(outer, block.holes.map((h) => kerbById.get(h).pts))) textured(t.map(([x, z]) => [x, kerbH, z]));
+    // siatka dylatacji bloku leży równo z większością jego krawężników
+    const attr = [0, gridAngle(outer), 0];
+    for (const t of triangulate(outer, block.holes.map((h) => kerbById.get(h).pts))) textured(t.map(([x, z]) => [x, kerbH, z]), attr);
   }
 
   // lica krawężników (odcinki poza obniżeniami), skierowane do jezdni (lewa strona kierunku obiegu)
@@ -590,10 +607,18 @@ export function facadeStyle(b) {
   return { brick, kind, wall, roof, seed: r(5) };
 }
 
-function buildBuildings(map, zoneOf, bufs, col) {
+// Dachówka dachów spadzistych według `tint`.
+const TILES = LM_LOOK.tile.map(hex);
+
+// Ściany i dach każdego budynku. Kolizja zawsze taka sama: ściany na obrysie do wysokości h i płaski wierzch.
+// Rysowanie: budynek charakterystyczny (b.lm) buduje landmarks.js, budynek z `roof` dostaje dach dwuspadowy
+// zamiast płaskiego (pierzeja `front` także lukarny i pastelowy tynk dzielony na kamienice), reszta bez zmian.
+function buildBuildings(map, zoneOf, bufs, details, col) {
   for (const b of map.buildings) {
     const id = zoneOf(...centroid(b.outer)), buf = bufs[id];
+    const landmark = b.lm && LANDMARKS[b.lm.type];
     const st = facadeStyle(b), mat = st.brick ? 1 : 0;
+    const kind = b.front ? LM_KIND.FRONT : st.kind, wallCol = b.front ? [1, 1, 1] : st.wall, wmat = b.front ? 0 : mat;
     const rings = [[b.outer, 1], ...(b.holes || []).map((h) => [h, -1])];
     for (const [ring, dir] of rings) {
       const n = ring.length / 2;
@@ -607,17 +632,28 @@ function buildBuildings(map, zoneOf, bufs, col) {
         if (!(len > EPS)) continue;
         const want = [(bz - az) * sgn, 0, -(bx - ax) * sgn];
         const A = [ax, 0, az], B = [bx, 0, bz], Bt = [bx, b.h, bz], At = [ax, b.h, az];
-        // aBld = (m wzdłuż tej ściany, m nad ziemią, długość ściany, wysokość budynku); aBld2 = (rodzaj, cegła, los)
-        const va = (uu, vv) => [...st.wall, uu, vv, len, b.h, st.kind, mat, st.seed];
-        buf.quad(A, B, Bt, At, want, va(0, 0), va(len, 0), va(len, b.h), va(0, b.h));
         col.quad(A, B, Bt, At, want, [SURF_RASTER, KIND.BUILDING]);
+        if (landmark) continue;
+        // aBld = (m wzdłuż tej ściany, m nad ziemią, długość ściany, wysokość budynku); aBld2 = (rodzaj, cegła, los)
+        const va = (uu, vv) => [...wallCol, uu, vv, len, b.h, kind, wmat, st.seed];
+        buf.quad(A, B, Bt, At, want, va(0, 0), va(len, 0), va(len, b.h), va(0, b.h));
       }
     }
-    for (const t of triangulate(b.outer, b.holes || [])) {
+    const tris = triangulate(b.outer, b.holes || []);
+    for (const t of tris) {
       const [p0, p1, p2] = t.map(([x, z]) => [x, b.h, z]);
-      buf.tri(p0, p1, p2, UP, [...st.roof, 0, 0, 0, b.h, 0, mat, st.seed]);
       col.tri(p0, p1, p2, UP, [SURF_RASTER, KIND.BUILDING]);
+      if (!landmark && !b.roof) buf.tri(p0, p1, p2, UP, [...st.roof, 0, 0, 0, b.h, 0, mat, st.seed]);
     }
+    if (landmark) { landmark(b, { main: buf, detail: details[id], triangulate }); continue; }
+    if (!b.roof) continue;
+    const fr = roofFrame(b.outer, b.roof.a), tone = 0.9 + 0.2 * st.seed;
+    const tile = TILES[((b.tint ?? 0) % TILES.length + TILES.length) % TILES.length].map((c) => c * tone);
+    addPitchedRoof(buf, { tris, fr, eave: b.h, rise: b.roof.rise, color: tile, seed: st.seed });
+    // szczyt: ten sam tynk co ściana pod nim (v ponad H)
+    addGables(buf, { rings: rings.map(([r]) => r), fr, eave: b.h, rise: b.roof.rise,
+      attr: (u, v, len) => [...wallCol, u, b.h + v + 0.02, len, b.h, kind, wmat, st.seed] });
+    if (b.front) addDormers(details[id], { ring: b.outer, fr, eave: b.h, rise: b.roof.rise, roofColor: tile, seed: st.seed });
   }
 }
 
@@ -738,79 +774,58 @@ int sesjaSurfSmooth(vec2 xz) {
   if (a11 > a) { s = s11; }
   return s;
 }
-// Asfalt: ziarno kruszywa, duże plamy, łaty świeższej masy z ciemną spoiną, spękania zalane smołą,
-// ciemniejsze pasy kół i brud przy krawężniku (kd: m od krawężnika, tylko na jezdni), studzienki.
-vec3 sesjaAsphalt(vec2 xz, float mpp, float kd, float road) {
-  float fine = mix(0.5, sesjaH21(floor(xz * 70.0)), sesjaFade(mpp * 70.0));
-  float grain = mix(0.5, sesjaNoise(xz * 16.0), sesjaFade(mpp * 16.0));
-  float cloud = 0.6 * sesjaNoise(xz * 0.31) + 0.4 * sesjaNoise(xz * 1.2 + 7.0);
-  vec3 c = SURF_C0 * (0.78 + 0.20 * fine + 0.12 * grain + 0.18 * cloud);
+// Gładki beton lany (wszystkie twarde nawierzchnie): łagodne plamy, smugi zacierania, drobne pory.
+// road = 1: jezdnia, o ton ciemniejsza.
+const vec3 CONC_WALK = ${glslVec3(CONCRETE.walk)};
+const vec3 CONC_ROAD = ${glslVec3(CONCRETE.road)};
+vec3 sesjaConcrete(vec2 xz, float mpp, float road) {
+  float cloud = 0.6 * sesjaNoise(xz * 0.21) + 0.4 * sesjaNoise(xz * 0.83 + 7.0);
+  float sweep = mix(0.5, sesjaNoise(vec2(xz.x * 0.35 + 1.5 * sesjaNoise(xz * 0.4), xz.y * 3.1) + 13.0), sesjaFade(mpp * 3.1));
+  float pore = mix(0.5, sesjaNoise(xz * 19.0), sesjaFade(mpp * 19.0));
+  float fine = mix(0.5, sesjaH21(floor(xz * 80.0)), sesjaFade(mpp * 80.0));
+  return mix(CONC_WALK, CONC_ROAD, road) * (0.865 + 0.12 * cloud + 0.07 * sweep + 0.04 * pore + 0.04 * fine);
+}
+// Nacięcie piłą: pokrycie piksela przez linię o połowie szerokości hw w odległości d (m), filtr pudełkowy.
+// Z daleka linia trzyma co najmniej 0,16 piksela (ciemna szczelina czyta się dalej niż jej szerokość),
+// a zanim pola zbliżą się do kilku pikseli, wygasa do zera: bez mory.
+float sesjaCut(float d, float hw, float mpp) {
+  float w = max(hw, 0.16 * mpp);
+  float cov = clamp((min(d + 0.5 * mpp, w) - max(d - 0.5 * mpp, -w)) / mpp, 0.0, 1.0);
+  return cov * (1.0 - smoothstep(0.3, 0.9, mpp));
+}
+// Beton bloku (chodnik, plac, podwórko): pola ${CONCRETE.grid.toFixed(1)} m w układzie obróconym o kąt bloku, ton na pole,
+// nacięcia na siatce i lekki brud wzdłuż nich.
+vec3 sesjaSlab(vec2 xz, float mpp, float ang) {
+  float ca = cos(ang), sa = sin(ang);
+  vec2 g = vec2(ca * xz.x + sa * xz.y, ca * xz.y - sa * xz.x) / ${CONCRETE.grid.toFixed(1)};
+  vec2 f = fract(g); vec2 dd = min(f, 1.0 - f) * ${CONCRETE.grid.toFixed(1)};
+  float d = min(dd.x, dd.y);
+  float tone = (sesjaH21(floor(g) + 0.37) - 0.5) * (1.0 - smoothstep(0.15, 0.6, mpp));
+  vec3 c = sesjaConcrete(xz, mpp, 0.0) * (1.0 + 0.03 * tone);
+  c *= 1.0 - 0.05 * (1.0 - smoothstep(0.0, 0.10, d)) * (1.0 - smoothstep(0.03, 0.12, mpp));
+  return c * (1.0 - ${CONCRETE.cutDark.toFixed(2)} * sesjaCut(d, ${CONCRETE.cut.toFixed(4)}, mpp));
+}
+// Beton jezdni: brud przy krawężniku (kd: m od krawężnika) i żeliwne studzienki.
+vec3 sesjaRoad(vec2 xz, float mpp, float kd) {
+  vec3 c = sesjaConcrete(xz, mpp, 1.0);
+  c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.5, kd)) * (0.6 + 0.4 * sesjaNoise(xz * 1.7));
   float near = 1.0 - smoothstep(0.03, 0.12, mpp);
-  // łaty w komórkach 7 × 5 m (układ obrócony, żeby nie leżały równo z ulicami)
-  vec2 q = mat2(0.9553, 0.2955, -0.2955, 0.9553) * xz;
-  vec2 pc = q / vec2(7.0, 5.0); vec2 pi = floor(pc), pf = fract(pc);
-  float ph = sesjaH21(pi + 3.1);
-  if (ph < 0.34) {
-    vec2 lo = vec2(0.08 + 0.3 * sesjaH21(pi + 1.7), 0.1 + 0.3 * sesjaH21(pi + 5.3));
-    vec2 hi = lo + vec2(0.22 + 0.36 * sesjaH21(pi + 9.1), 0.2 + 0.36 * sesjaH21(pi + 2.9));
-    vec2 e = min(pf - lo, hi - pf) * vec2(7.0, 5.0);
-    float m = min(e.x, e.y);
-    float tone = ph < 0.2 ? 0.84 + 0.4 * ph : 1.07;
-    c = mix(c, c * tone, smoothstep(-mpp, 0.02 + mpp, m));
-    c *= 1.0 - 0.45 * near * (1.0 - smoothstep(0.015, 0.045 + mpp, abs(m)));
-  }
-  // spękania: cienkie izolinie rozciągniętego szumu (długie, poszarpane rysy), tylko miejscami
-  float cn = sesjaNoise(q * vec2(0.16, 0.7) + 11.0 + 0.05 * sesjaNoise(xz * 9.0));
-  float crack = (1.0 - smoothstep(0.0003, 0.0009 + 0.05 * mpp, abs(cn - 0.5))) * smoothstep(0.5, 0.62, sesjaNoise(xz * 0.07 + 3.0));
-  c *= 1.0 - 0.36 * near * crack;
-  if (road > 0.5) {
-    float t1 = (kd - 1.25) / 0.38, t2 = (kd - 2.8) / 0.38;
-    float band = exp(-t1 * t1) + exp(-t2 * t2);
-    c *= 1.0 - 0.13 * band * (0.55 + 0.45 * sesjaNoise(xz * 0.22 + 31.0));
-    c *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.5, kd)) * (0.6 + 0.4 * sesjaNoise(xz * 1.7));
-    // studzienki: żeliwny krąg w co którejś komórce 19 m
-    vec2 mc = floor(xz / 19.0); float mh = sesjaH21(mc + 77.7);
-    if (mh < 0.3 && kd > 1.6) {
-      vec2 mo = (mc + 0.25 + 0.5 * vec2(sesjaH21(mc + 12.3), sesjaH21(mc + 45.6))) * 19.0;
-      float r = distance(xz, mo);
-      float cover = 1.0 - smoothstep(0.31, 0.33 + mpp, r);
-      float ring = smoothstep(0.26, 0.28, r) + 0.5 * step(0.5, fract(r * 14.0)) * near;
-      c = mix(c, vec3(0.2, 0.2, 0.21) * (0.8 + 0.3 * ring), cover);
-    }
+  // studzienki: żeliwny krąg w co którejś komórce 19 m
+  vec2 mc = floor(xz / 19.0); float mh = sesjaH21(mc + 77.7);
+  if (mh < 0.3 && kd > 1.6) {
+    vec2 mo = (mc + 0.25 + 0.5 * vec2(sesjaH21(mc + 12.3), sesjaH21(mc + 45.6))) * 19.0;
+    float r = distance(xz, mo);
+    float cover = 1.0 - smoothstep(0.31, 0.33 + mpp, r);
+    float ring = smoothstep(0.26, 0.28, r) + 0.5 * step(0.5, fract(r * 14.0)) * near;
+    c = mix(c, vec3(0.2, 0.2, 0.21) * (0.8 + 0.3 * ring), cover);
   }
   return c;
 }
 // mpp: metry na piksel (liczone poza rozgałęzieniami, fwidth wymaga jednolitego przepływu).
-vec3 sesjaSurfColor(int s, vec2 xz, float mpp, float kd, float road) {
-  if (s == 0) return sesjaAsphalt(xz, mpp, kd, road);
-  if (s == 1) {
-    // płyty betonowe 0,5 m: ton na płytę, fuga, co któraś płyta ciemniejsza albo pęknięta
-    vec2 p = xz / 0.5; float fw = mpp / 0.5; vec2 id = floor(p);
-    float t = mix(0.5, sesjaH21(id), sesjaFade(fw));
-    float odd = step(0.9, sesjaH21(id + 4.4)) * sesjaFade(fw);
-    return SURF_C1 * (0.88 + 0.14 * t - 0.12 * odd + 0.05 * mix(0.5, sesjaNoise(xz * 22.0), sesjaFade(mpp * 22.0)))
-      * (1.0 - 0.42 * sesjaSeam(p, 0.025, fw));
-  }
-  if (s == 2) {
-    vec2 p = xz / vec2(0.2, 0.1); p.x += 0.5 * mod(floor(p.y), 2.0); float fw = mpp / 0.1; vec2 id = floor(p);
-    float t = mix(0.5, sesjaH21(id), sesjaFade(fw));
-    vec3 tone = mix(SURF_C2, SURF_C2.bgr * vec3(1.15, 1.0, 0.95), 0.35 * step(0.7, sesjaH21(id + 8.8)) * sesjaFade(fw));
-    return tone * (0.84 + 0.22 * t) * (1.0 - 0.45 * sesjaSeam(p, 0.07, fw));
-  }
-  if (s == 3) {
-    vec2 p = xz / 0.12; p.x += 0.5 * mod(floor(p.y), 2.0); float fw = mpp / 0.12;
-    return SURF_C3 * (0.78 + 0.32 * mix(0.5, sesjaH21(floor(p)), sesjaFade(fw))) * (1.0 - 0.5 * sesjaSeam(p, 0.12, fw));
-  }
-  if (s == 4) {
-    vec2 p = xz / 0.16; float d = length(fract(p) - 0.5); float k = sesjaFade(mpp / 0.16);
-    return SURF_C4 * (0.78 + 0.32 * mix(0.5, sesjaH21(floor(p)), k)) * (1.0 - 0.6 * k * smoothstep(0.32, 0.5, d));
-  }
-  if (s == 5) {
-    // podwórko: ubity żwir — drobne ziarno, kamyki i łagodne plamy
-    float fine = mix(0.5, sesjaH21(floor(xz * 55.0)), sesjaFade(mpp * 55.0));
-    float peb = mix(0.5, sesjaNoise(xz * 11.0), sesjaFade(mpp * 11.0));
-    return SURF_C5 * (0.8 + 0.2 * fine + 0.14 * peb + 0.08 * sesjaNoise(xz * 0.5));
-  }
+// Twarde nawierzchnie z rastra (0..5: asphalt, slabs, pavers, sett, cobbles, yard) to jeden gładki beton:
+// dawny asfalt na poziomie jezdni rysuje się jako jezdnia, reszta jako pola bloku.
+vec3 sesjaSurfColor(int s, vec2 xz, float mpp, float kd, float road, float ang) {
+  if (s <= 5) return s == 0 && road > 0.5 ? sesjaRoad(xz, mpp, kd) : sesjaSlab(xz, mpp, ang);
   if (s == 6) {
     float tuft = mix(0.5, sesjaH21(floor(xz * 28.0)), sesjaFade(mpp * 28.0));
     vec3 g = mix(SURF_C6, SURF_C6 * vec3(1.22, 1.08, 0.8), smoothstep(0.4, 0.9, sesjaNoise(xz * 0.35 + 5.0)));
@@ -834,9 +849,12 @@ vec3 sesjaGround(vec3 wp, vec3 kindUv) {
   float kd = lm.a * ${(2 * LM.kerbRange).toFixed(1)} - ${LM.kerbRange.toFixed(1)};
   float road = step(wp.y, 0.06);
   sesjaSun = sesjaSunGround(lm, xz, mpp);
-  if (kind > 2.5) {
-    // farba: biała, starta ziarnem asfaltu i plamami, miękka krawędź
-    vec3 a = sesjaAsphalt(xz, mpp, 9.0, 0.0);
+  if (kind > 3.5) {
+    // nacięcie dylatacyjne jezdni: czworokąt w kolorze jezdni, linia w połowie jego długości (kindUv.y w m)
+    c = sesjaRoad(xz, mpp, kd) * (1.0 - ${CONCRETE.cutDark.toFixed(2)} * sesjaCut(abs(kindUv.y - ${(CONCRETE.roadQuad / 2).toFixed(3)}), ${CONCRETE.cut.toFixed(4)}, mpp));
+  } else if (kind > 2.5) {
+    // farba: biała, starta ziarnem betonu i plamami, miękka krawędź
+    vec3 a = sesjaConcrete(xz, mpp, 1.0);
     float wear = smoothstep(0.2, 0.55, 0.65 * sesjaNoise(xz * 2.3) + 0.35 * mix(0.5, sesjaH21(floor(xz * 45.0)), sesjaFade(mpp * 45.0)));
     float edge = smoothstep(0.0, 0.12, kindUv.z) * smoothstep(0.0, 0.12, 1.0 - kindUv.z);
     c = mix(a, ${sv3(PAINT)} * (0.9 + 0.1 * sesjaNoise(xz * 5.0)), (0.5 + 0.45 * wear) * edge);
@@ -858,7 +876,7 @@ vec3 sesjaGround(vec3 wp, vec3 kindUv) {
         if ((road > 0.5) == (t == 0)) { s = t; break; }
       }
     }
-    c = sesjaSurfColor(s, xz, mpp, kd, road);
+    c = sesjaSurfColor(s, xz, mpp, kd, road, kindUv.y);
     if (road < 0.5 && s != 6 && s != 9) {
       // wierzch krawężnika: pas betonu ${KERB.width} m od krawędzi bloku, z fugą od strony chodnika
       float k = smoothstep(-${KERB.width.toFixed(2)} - mpp * 0.5, -${KERB.width.toFixed(2)} + mpp * 0.5, kd);
@@ -874,7 +892,7 @@ vec3 sesjaGround(vec3 wp, vec3 kindUv) {
 function groundMaterial(tex, rect, cell) {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.userData.surfaceTexture = tex;
-  m.customProgramCacheKey = () => 'sesja-ground';
+  m.customProgramCacheKey = () => 'sesja-ground-beton';
   m.onBeforeCompile = (shader) => {
     shadeUniforms(shader);
     shader.uniforms.uSurf = { value: tex };
@@ -957,17 +975,23 @@ vec3 sesjaWall(vec3 base, float u, float v, float seed, bool brick, float mpp) {
   float stain = sesjaNoise(vec2(u * 2.2 + seed * 13.0, v * 0.22));
   return base * (0.93 + 0.08 * sesjaNoise(vec2(u, v) * 1.4 + seed * 17.0)) * (1.0 - 0.1 * smoothstep(0.55, 0.9, stain));
 }
+${GLSL_LANDMARKS}
 vec3 sesjaFacade(vec3 base, vec4 b, vec3 k, vec3 wp) {
   float kind = k.x, seed = k.z; bool brick = k.y > 0.5;
   float mpp = max(length(fwidth(b.xy)), 1e-4);                          // przed rozgałęzieniami
+  if (kind > 3.5 && (kind < 10.5 || kind > 11.5)) return sesjaLandmark(base, b, k, wp, mpp);
   if (kind < 0.5) {
     // dach: pasy pokrycia i zacieki
     float row = 1.0 - smoothstep(0.02, 0.06, abs(fract((wp.x * 0.8 + wp.z * 0.6) / 0.9) - 0.5) * 0.9);
     return base * (0.9 + 0.14 * sesjaNoise(wp.xz * 0.7 + seed * 5.0)) * (1.0 - 0.12 * row);
   }
   float u = b.x, v = b.y, L = b.z, H = b.w;
+  float gate = 0.0;
+  if (kind > 10.5) sesjaFront(base, u, L, seed, kind, gate);            // pierzeja: jedna kamienica z długiej ściany
   vec3 wall = sesjaWall(base, u, v, seed, brick, mpp);
+  if (v > H + 0.01) return wall;                                        // szczyt pod dachem spadzistym
   wall *= 1.0 - 0.14 * (1.0 - smoothstep(0.3, 2.2, v));                 // brud przy ziemi
+  if (gate > 0.5) { vec3 gc; if (sesjaGate(u, v, L, wall, gc)) return gc; }
   // cokół
   if (v < 0.5) {
     float j = 1.0 - smoothstep(0.008, 0.016 + mpp, abs(fract(u / 0.9) - 0.5) * 0.9);
@@ -1169,18 +1193,27 @@ export function buildMapMeshes(map) {
   const zoneOf = makeZoneOf(map);
   const ids = map.zones.map((z) => z.id);
   const col = new Buf([['surf', 1], ['kind', 1]]);
-  const grounds = {}, buildings = {}, groups = {}, trees = {};
+  const grounds = {}, buildings = {}, details = {}, groups = {}, trees = {};
   const regions = zoneRegions(map);
   for (const id of ids) {
     grounds[id] = new Buf([['aKind', 3]]);
     buildings[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3]]);
+    details[id] = new Buf([['color', 3], ['aBld', 4], ['aBld2', 3]]);
     // stal: aPanel = (m wzdłuż, m od góry, wysokość panelu balustrady); zwykła geometria ma 0
     groups[id] = { stone: new Buf([['color', 3]]), steel: new Buf([['color', 3], ['aPanel', 3]]), wood: new Buf([['color', 3]]) };
     trees[id] = [];
   }
 
   buildGround(map, zoneOf, grounds, col, makeSplitter(map, zoneOf, regions));
-  buildBuildings(map, zoneOf, buildings, col);
+  buildBuildings(map, zoneOf, buildings, details, col);
+  // latarnie stylizowane (style 1) i maszty flagowe (style 2) placu: geometria w siatce detali strefy
+  const plainLamps = [];
+  for (const l of map.lamps || []) {
+    if (!l.style) { plainLamps.push(l); continue; }
+    const y = blockLevel(map, l.p);
+    if (l.style === 2) addFlagpole(details[zoneOf(...l.p)], l.p, l.h, y);
+    else addPeriodLamp(details[zoneOf(...l.p)], l.p, l.h, y);
+  }
   const benches = { true: [], false: [] };
   for (const obj of map.objects) {
     if (MOVABLE.includes(obj.cls)) {
@@ -1193,18 +1226,20 @@ export function buildMapMeshes(map) {
   for (const t of map.tracks || []) drawTrack(t, grounds[zoneOf(t.pts[0], t.pts[1])]);
 
   // Mapa światła (cienie budynków, obiektów i drzew, odległość od krawężnika) i oznakowanie jezdni z niej.
-  const lightmap = bakeLightmap(map, sunDirection(), collisionShapesFor);
+  // dachy spadziste i wieże dokładają bryły cienia (pasy wokół kalenicy, słupy wież)
+  const lightmap = bakeLightmap({ ...map, buildings: [...map.buildings, ...shadowExtras(map)] }, sunDirection(), collisionShapesFor);
   const lightmapTexture = setLightmap(lightmap);
   const surf = map.ground.surface, sdata = map.surfaceData, mb = map.bounds;
   const surfaceAt = (x, z) => {
     const c = Math.floor((x - mb[0]) / surf.cell), r = Math.floor((z - mb[1]) / surf.cell);
     return !sdata || c < 0 || r < 0 || c >= surf.cols || r >= surf.rows ? -1 : sdata[r * surf.cols + c];
   };
-  const marks = roadMarkings(map.ground, lightmap, surfaceAt);
-  for (const q of marks.quads) {
+  const marks = roadMarkings(map.ground, lightmap, surfaceAt, { jointQuad: CONCRETE.roadQuad, jointInset: CONCRETE.roadInset });
+  // farba (aKind 3) i nacięcia dylatacyjne jezdni (aKind 4) leżą na tej samej wysokości i nigdy się nie nakładają
+  for (const [kind, list] of [[3, marks.quads], [4, marks.joints]]) for (const q of list) {
     const cx = (q.pts[0][0] + q.pts[2][0]) / 2, cz = (q.pts[0][1] + q.pts[2][1]) / 2;
     const v = q.pts.map(([x, z]) => [x, LOOK.paintY, z]);
-    grounds[zoneOf(cx, cz)].quad(...v, UP, ...q.uv.map(([u, w]) => [3, u, w]));
+    grounds[zoneOf(cx, cz)].quad(...v, UP, ...q.uv.map(([u, w]) => [kind, u, w]));
   }
   for (const t of map.trees || []) trees[zoneOf(...t.p)].push(t);
 
@@ -1249,6 +1284,12 @@ export function buildMapMeshes(map) {
       mesh.name = `${id}/budynki`;
       add(mesh, id, true);
     }
+    if (details[id].count) {
+      // detale budynków (pilastry, gzymsy, lukarny, latarnie placu): ten sam materiał, bez rzucania cienia
+      const mesh = new THREE.Mesh(details[id].geometry(), bmat);
+      mesh.name = `${id}/detale`;
+      add(mesh, id, false);
+    }
     for (const name of ['stone', 'steel', 'wood']) {
       if (!groups[id][name].count) continue;
       const mesh = new THREE.Mesh(groups[id][name].geometry(), groupMats[name]);
@@ -1277,10 +1318,10 @@ export function buildMapMeshes(map) {
   }
 
   // wspólne: latarnie i ławki
-  if (map.lamps?.length) {
-    const mesh = new THREE.InstancedMesh(lampGeometry(), lambert, map.lamps.length);
+  if (plainLamps.length) {
+    const mesh = new THREE.InstancedMesh(lampGeometry(), lambert, plainLamps.length);
     const m4 = new THREE.Matrix4();
-    map.lamps.forEach((l, i) => mesh.setMatrixAt(i, m4.makeScale(1, l.h, 1).setPosition(l.p[0], 0, l.p[1])));
+    plainLamps.forEach((l, i) => mesh.setMatrixAt(i, m4.makeScale(1, l.h, 1).setPosition(l.p[0], 0, l.p[1])));
     mesh.frustumCulled = false;
     mesh.name = 'latarnie';
     add(mesh, null, false);

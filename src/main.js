@@ -141,8 +141,10 @@ async function start() {
   const num = (k) => (params.has(k) && params.get(k) !== '' ? Number(params.get(k)) : NaN);
   const dbgX = num('x'), dbgZ = num('z'), dbgYaw = num('yaw');
   const dbgAt = params.has('debug') && Number.isFinite(dbgX) && Number.isFinite(dbgZ);
-  const [sx, sz] = dbgAt ? [dbgX, dbgZ] : map.spawn.p;
-  const syaw = params.has('debug') && Number.isFinite(dbgYaw) ? dbgYaw : map.spawn.rot;
+  // Start zawsze przy ratuszu, twarzą do niego (ustalenie z 22.12); docelowo trafi do wypieku mapy.
+  const START = map.id === 'miedzyrzecz' ? { p: [127, 24], rot: 3.3 } : map.spawn;
+  const [sx, sz] = dbgAt ? [dbgX, dbgZ] : START.p;
+  const syaw = params.has('debug') && Number.isFinite(dbgYaw) ? dbgYaw : START.rot;
   const g = {};
   const sy = world.probeGround(sx, dbgAt ? 60 : 5, sz, 0, dbgAt ? 120 : 20, g) ? g.y : 0;
   const P = { ...VEHICLES.skateboard, balanceAssist: settings.balanceAssist, autoPush: settings.autoPush };
@@ -153,6 +155,7 @@ async function start() {
   const timeScale = createTimeScale(settings.slowmo);   // zwolnione tempo przy triku
   const stanceOf = st => (st.stance === 'goofy' ? -1 : 1);
   const rider = createRider(P, { x: sx, y: sy, z: sz, yaw: syaw, stanceSign: stanceOf(settings) });
+  rider.pushHold = true;     // na starcie stoi i patrzy na ratusz; samo odpychanie czeka na ruch gracza
   const tricks = createTricks(SKATEBOARD_TRICKS);
   const combo = createCombo();
   const carry = createCarry({ spawn: map.spawn.p });

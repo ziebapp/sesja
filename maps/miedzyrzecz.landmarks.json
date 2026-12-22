@@ -1,0 +1,21 @@
+{
+  "note": "Budynki charakterystyczne Rynku. Współrzędne w metrach gry (x wschód, z południe). Wysokości z pomiarów lotniczych (dane-budynki/landmarki.json): okap, kalenica, trzon i szczyt wieży nad terenem.",
+  "buildings": {
+    "w262362578": {
+      "type": "townhall", "name": "Ratusz",
+      "eave": 13.8, "ridge": 19.3, "front": [-1, 0],
+      "tower": { "c": [124.5, -9.6], "size": [6, 6.4], "shaft": 24.4, "top": 36.7 }
+    },
+    "w194525992": {
+      "type": "church", "name": "Kościół św. Wojciecha",
+      "eave": 16.3, "ridge": 24.2, "front": [0, 1],
+      "tower": { "c": [146, -53.7], "size": [9.8, 9.3], "shaft": 34.6, "top": 49 }
+    }
+  },
+  "frontage": { "c": [122, -12], "r": 80, "pitchDeg": 42, "maxRise": 4.6, "minEave": 7.2, "minHalf": 2.5 },
+  "lamps": {
+    "c": [122, -12], "r": 50, "h": 4.6,
+    "extra": [[108.04, -2.01], [134.9, 4.96], [140.18, -15.39], [113.32, -22.36]],
+    "flagpoles": [{ "p": [111.83, -14.57], "h": 9 }, { "p": [110.53, -9.54], "h": 9 }]
+  }
+}

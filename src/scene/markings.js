@@ -112,9 +112,20 @@ function bar(out, x, z, tx, tz, len, width, side = 0) {
   });
 }
 
-// Wszystkie znaki jako czworokąty { pts: [[x, z]×4], uv: [[u (m wzdłuż), v (0..1 w poprzek)]×4] }.
-export function roadMarkings(ground, lm, surfaceAt) {
-  const quads = [];
+// Położenia nacięć wzdłuż osi o długości len: środki przerw między kreskami (kreski od s0 + pad co period),
+// ciągnięte tym samym rytmem w obie strony aż do lo i hi (końce odcinka bez znaków poprzecznych).
+export function jointStations(s0, pad, count, len, lo, hi) {
+  const period = MARK.dash + MARK.gap, first = s0 + pad - MARK.gap / 2;
+  const out = [];
+  if (!(count > 0)) return out;
+  for (let s = first - Math.ceil((first - lo) / period) * period; s <= hi + 1e-9; s += period) if (s >= lo - 1e-9) out.push(s);
+  return out;
+}
+
+// Wszystkie znaki jako czworokąty { pts: [[x, z]×4], uv: [[u (m wzdłuż), v (0..1 w poprzek)]×4] };
+// joints: nacięcia dylatacyjne jezdni w tym samym formacie (u: 0..jointQuad m wzdłuż osi, nacięcie w połowie).
+export function roadMarkings(ground, lm, surfaceAt, { jointQuad = 0.3, jointInset = 0.06 } = {}) {
+  const quads = [], joints = [];
   const runs = centreRuns(ground, lm, surfaceAt);
   for (const run of runs) {
     const { len } = run;
@@ -132,6 +143,16 @@ export function roadMarkings(ground, lm, surfaceAt) {
     for (let k = 0; k < count; k++) {
       const q = along(run, s0 + pad + k * period + MARK.dash / 2);
       bar(quads, q.x, q.z, q.tx, q.tz, MARK.dash, MARK.line);
+    }
+    // nacięcia dylatacyjne: poza przejściem i linią zatrzymania, od krawężnika do krawężnika
+    {
+      const edge = (end) => (end.zebra || end.stop ? end.clear : MARK.endMargin / 2);
+      for (const s of jointStations(s0, pad, count, len, edge(ends[0]), len - edge(ends[1]))) {
+        const q = along(run, s), src = q.src;
+        const near = (src[5] - src[0]) * src[3] + (src[6] - src[1]) * src[4] + jointInset, far = src[2] - jointInset;   // wzdłuż n od osi
+        const nSide = q.tx * src[4] - q.tz * src[3] >= 0 ? 1 : -1;
+        if (far - near > 1) bar(joints, q.x, q.z, q.tx, q.tz, jointQuad, far - near, (near + far) / 2 * nSide);
+      }
     }
     // końce: przejście i linia zatrzymania (na pasie prowadzącym do końca odcinka)
     ends.forEach((end, e) => {
@@ -175,5 +196,5 @@ export function roadMarkings(ground, lm, surfaceAt) {
       bar(quads, s[5] + nx * d, s[6] + nz * d, -nz, nx, MARK.bays.foot, MARK.bays.tick);
     }
   }
-  return { quads, runs };
+  return { quads, runs, joints };
 }

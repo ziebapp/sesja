@@ -45,6 +45,18 @@ export const SURFACE_COLORS = [
   [0.84, 0.69, 0.46],   // osb
 ];
 
+// Gładki beton lany, którym wylane jest całe miasto (wszystkie twarde nawierzchnie z rastra: 0..5).
+// walk: chodniki, place, podwórka; road: jezdnia, o ton ciemniejsza, żeby ulica dalej się czytała.
+// Dylatacje cięte piłą: siatka `grid` m w układzie bloku, na jezdni poprzecznie co okres linii środkowej.
+export const CONCRETE = {
+  walk: [0.76, 0.74, 0.70], road: [0.62, 0.61, 0.59],
+  grid: 3.0,            // m: bok pola dylatacji na blokach
+  cut: 0.006,           // m: połowa szerokości nacięcia
+  cutDark: 0.5,         // o ile nacięcie ciemniejsze od płyty
+  roadQuad: 0.3,        // m: długość czworokąta niosącego nacięcie na jezdni
+  roadInset: 0.06,      // m: nacięcie jezdni kończy się przed licem krawężnika
+};
+
 // Farba pozioma, beton krawężnika (lico i wierzch), stal torów.
 export const PAINT = [0.90, 0.89, 0.85];
 export const KERB = { face: [0.74, 0.73, 0.70], top: [0.70, 0.69, 0.66], width: 0.15 };

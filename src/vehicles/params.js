@@ -2,7 +2,17 @@
 export const DT = 1 / 120, G = 9.81;
 export const SURFACES = ['asphalt','slabs','pavers','sett','cobbles','yard','grass','stairs','water','osb'];
 export const Surface = { ASPHALT:0, SLABS:1, PAVERS:2, SETT:3, COBBLES:4, YARD:5, GRASS:6, STAIRS:7, WATER:8, OSB:9 };
-export const CRR = [0.018, 0.025, 0.040, 0.060, 0.090, 0.030, 0.35, 0.15, 0, 0.022];
+export const CRR = [0.018, 0.025, 0.040, 0.060, 0.090, 0.030, 0.35, 0.15, 0, 0.022];   // opory materiałów z mapy
+// Całe miasto wylane gładkim betonem: raster mapy dalej mówi, co leży pod spodem (asphalt, pavers, sett…),
+// a jazda i dźwięk pytają o klasę jazdy. Twarde nawierzchnie mają jedną klasę `concrete`;
+// trawa, schody, woda i OSB zostają sobą. Kolizja i wypiek mapy tego nie widzą.
+export const RIDE_CLASSES = ['concrete', 'grass', 'stairs', 'water', 'osb'];
+export const RideClass = { CONCRETE: 0, GRASS: 1, STAIRS: 2, WATER: 3, OSB: 4 };
+export const RIDE_CLASS = [0, 0, 0, 0, 0, 0, 1, 2, 3, 4];      // indeks: Surface
+export const CONCRETE_CRR = 0.016;                             // gładki beton: tuż poniżej dawnego asfaltu
+export const RIDE_CRR = [CONCRETE_CRR, CRR[Surface.GRASS], CRR[Surface.STAIRS], CRR[Surface.WATER], CRR[Surface.OSB]];   // indeks: RideClass
+// Opór toczenia nawierzchni z mapy; nieznana wartość (np. −1 poza mapą) jedzie jak beton.
+export const rideCrr = (surface) => RIDE_CRR[RIDE_CLASS[surface] ?? RideClass.CONCRETE];
 export const EDGE_MATERIALS = ['steel','granite','wood','concrete'];
 export const EDGE_MU = [0.10, 0.16, 0.20, 0.22];
 const deg = Math.PI / 180;

@@ -1,6 +1,6 @@
 // Jazda po ziemi: odpychanie, opory, skręt, stok, progi i kolizje ze ścianami.
 // Wszystkie liczby strojenia pochodzą z P (src/vehicles/params.js).
-import { CRR, G } from '../vehicles/params.js';
+import { rideCrr, G } from '../vehicles/params.js';
 import { enterAir, startBail } from './ride.js';
 
 const EPS = 1e-9;              // tolerancja porównań zmiennoprzecinkowych, nie strojenie
@@ -106,7 +106,7 @@ export function stepGround(r, input, world, P, dt) {
   // drive.cruise. Limit należy do pchnięcia (r.pushCap), nie do bieżącego stanu klawisza.
   const aPush = updatePush(r, input, P, dt);
   const dvPush = Math.min(aPush * dt, Math.max(0, (r.pushCap ?? drive.vCap) - v0));
-  const aRes = CRR[r.surface] * G + roll.kAero * v0 * v0 + roll.kOver * Math.max(0, v0 - drive.vCap)
+  const aRes = rideCrr(r.surface) * G + roll.kAero * v0 * v0 + roll.kOver * Math.max(0, v0 - drive.vCap)
     + drive.brake * input.brake + steer.scrub * v0 * Math.abs(omega);
 
   let v = v0 + dvPush + aSlope * dt;

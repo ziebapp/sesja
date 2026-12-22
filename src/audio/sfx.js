@@ -1,7 +1,7 @@
 // Efekty dźwiękowe generowane w Web Audio, bez plików: toczenie, grind, wybicie,
 // lądowanie, gleba, stuk ławki. Kontekst audio powstaje w unlock() (pierwszy gest gracza);
 // ten sam kontekst dostaje odtwarzacz muzyki (player.attach). Losowość szumu z core/rng.
-import { Surface, EDGE_MATERIALS } from '../vehicles/params.js';
+import { RIDE_CLASS, RideClass, EDGE_MATERIALS } from '../vehicles/params.js';
 import { mulberry32, fnv1a } from '../core/rng.js';
 
 const NOISE_SECONDS = 2;
@@ -9,23 +9,17 @@ const SMOOTH = 0.04;               // s, stała wygładzania głośności i filt
 const MAX_TICKS = 3;               // najwięcej stuków na jedną klatkę (po długiej klatce)
 const SILENT_CAUSES = new Set(['outOfBounds', 'water']);   // powrót bezpieczeństwa, nie gleba
 
-// Toczenie: pasmo szumu i stuk łączeń zależnie od nawierzchni. Czyste, testowalne.
+// Toczenie: pasmo szumu zależnie od klasy jazdy nawierzchni; stuk łączeń tylko na OSB. Czyste, testowalne.
 export function rollVoice(speed, surface) {
   const v = Math.max(0, Number.isFinite(speed) ? Math.abs(speed) : 0);
   const rise = Math.min(1, v / 7);           // głośność rośnie z prędkością do ~vCap
   const voice = { freq: 300 + 90 * v, q: 1.2, level: 0.32 * rise, tick: 0, tickKind: null };
-  switch (surface) {
-    case Surface.SLABS:
-    case Surface.PAVERS:
-      voice.tick = v / 0.2; voice.tickKind = 'clack'; break;
-    case Surface.SETT:
-    case Surface.COBBLES:
-      voice.freq = 0.55 * (300 + 90 * v); voice.level = 0.5 * rise; break;
-    case Surface.OSB:
+  // klasa jazdy, nie materiał z mapy: cały twardy grunt to gładki beton (sam szum, bez stuku łączeń)
+  switch (RIDE_CLASS[surface]) {
+    case RideClass.OSB:
       voice.freq = 200 + 60 * v; voice.q = 0.9; voice.level = 0.36 * rise;
       voice.tick = v / 1.25; voice.tickKind = 'thump'; break;
-    case Surface.ASPHALT:
-    case Surface.YARD:
+    case RideClass.CONCRETE:
       break;
     default:                                  // trawa, schody, woda: bez toczenia
       voice.level = 0; voice.tick = 0; voice.tickKind = null;

@@ -1,7 +1,7 @@
 // Mapa światła całej mapy, liczona raz przy budowaniu (czysta logika, bez three.js i canvas).
 // Jedna tekstura RGBA8 o stałym tekselu w metrach:
 //   R  pokrycie cienia budynków na podłożu (0..255, z dokładną krawędzią),
-//   G  pokrycie cienia małej architektury (pełny zakres, ostra krawędź) i drzew (do treeMax, miękka plama),
+//   G  pokrycie cienia małej architektury i drzew (plamy koron z łagodnym brzegiem),
 //   B  wysokość bryły cienia budynków nad podłożem: punkt (x, y, z) jest w cieniu, gdy y < S(x, z),
 //   A  odległość ze znakiem od najbliższego krawężnika (ujemna na bloku, dodatnia na jezdni).
 // Dzięki niej długie cienie budynków są na każdym poziomie jakości i w całym mieście, także tam,
@@ -15,7 +15,7 @@ export const LM = {
   minObject: 0.25,     // m: cieńsze bryły (poręcze, słupki) nie trafiają do G
   crownAt: 0.62,       // część wysokości drzewa, na której leży środek korony
   sub: 6,              // linii pokrycia na teksel (coverPolygon)
-  treeMax: 110,        // G: cień drzew kodowany do tej wartości (miękki), bryły obiektów do 255 (ostre)
+  treeEdge: 3.2,       // G: plama korony rośnie od brzegu do pełnej wartości na 1/treeEdge promienia
 };
 
 export const encodeHeight = (s) => Math.max(0, Math.min(255, Math.round((s + LM.heightOff) / (LM.heightMax + LM.heightOff) * 255)));
@@ -201,7 +201,7 @@ export function bakeLightmap(map, sunDir, shapesFor = () => [], texel = LM.texel
         const al = (dx * ux + dz * uz) / rAlong, ac = (-dx * uz + dz * ux) / rAcross;
         const v = 1 - Math.hypot(al, ac);
         if (v <= 0) continue;
-        const o = (y * w + x) * 4 + 1, val = Math.min(LM.treeMax, Math.round(v * 3.2 * LM.treeMax));
+        const o = (y * w + x) * 4 + 1, val = Math.min(255, Math.round(v * LM.treeEdge * 255));
         if (val > data[o]) data[o] = val;
       }
     }
