@@ -7,7 +7,7 @@ export const TOUCH = {
   gap: 12,           // px, odstęp sąsiednich przycisków rombu
   icon: 44,          // px, ikony u góry
   iconGap: 8,
-  carry: 56,         // px, przycisk carry (przenoszenie ławek) nad rombem
+  carry: 56,         // px, przycisk carry (przenoszenie ławek) nad rombem (na niskim ekranie: po lewej)
   margin: 16,        // px od bezpiecznej krawędzi
   bottom: 28,        // px pod rombem: pas na podpis OSM
   barPad: 10,        // px nad i pod ikonami górnego pasa
@@ -28,7 +28,13 @@ export function computeTouchLayout({ w, h, inset = {} }) {
   const iconR = TOUCH.icon / 2, iconY = t + TOUCH.barPad + iconR;
   const iconX = i => w - r - TOUCH.margin - iconR - i * (TOUCH.icon + TOUCH.iconGap);
   const bar = t + TOUCH.barPad * 2 + TOUCH.icon;
-  const carry = btn(cx, cy - off - R - TOUCH.gap - TOUCH.carry / 2, TOUCH.carry / 2);
+  // carry nad rombem; na niskim ekranie (telefon poziomo z paskiem przeglądarki) wszedłby pod ikony
+  // u góry, więc wtedy stoi po lewej stronie rombu, na wysokości flip
+  const carryR = TOUCH.carry / 2;
+  const above = cy - off - R - TOUCH.gap - carryR;
+  const carry = above - carryR >= bar
+    ? btn(cx, above, carryR)
+    : btn(cx - off - R - TOUCH.gap - carryR, cy, carryR);
   return {
     stick: {
       cx: l + TOUCH.margin + TOUCH.stickR + 20, cy, r: TOUCH.stickR,

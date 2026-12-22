@@ -16,6 +16,7 @@ const SWEEP = { heights: [0.05, 0.5, 1.2], stepProbe: [0.005, 0.05], stepWindow:
 const CELL = 4;
 const PLACE = { lift: 0.03, pad: 0.05, levelTol: 0.01, levelNy: 0.999, probeTop: 2.5, probeDown: 3.5, roofCheck: 100 };
 const SURF_RASTER = 255, KIND_GROUND = 0;
+const UNDER_MARGIN = 0.02;     // zapas ponad kerbH przy odrzucaniu jezdni leżącej pod klinem albo blokiem
 const RIDEABLE = new Set([Surface.ASPHALT, Surface.SLABS, Surface.PAVERS, Surface.SETT, Surface.COBBLES, Surface.YARD, Surface.OSB]);
 const OFF = 1 << 20;
 const cellKey = (ix, iz) => (ix + OFF) * 2097152 + (iz + OFF);
@@ -178,6 +179,8 @@ export function createWorld(map, collisionGeometry, { minNy = 0.64, movable = MO
 
   // --- podłoże ---
   const groundHit = { y: 0, nx: 0, ny: 1, nz: 0, surface: 0, kind: 0 };
+  const lowHit = { ...groundHit };
+  const underLift = (map.ground.kerbH || 0) + UNDER_MARGIN;
 
   // Najwyższy trójkąt siatki pod (x, z) w przedziale [yBottom, yTop]; wypełnia groundHit.
   function bvhGround(x, z, yTop, yBottom) {
@@ -199,6 +202,15 @@ export function createWorld(map, collisionGeometry, { minNy = 0.64, movable = MO
   function probeGround(x, y, z, up, down, out) {
     if (!Number.isFinite(x + y + z)) return false;
     let found = bvhGround(x, z, y + up, y - down);
+    if (found) {
+      // Jezdnia y = 0 leży też pod klinami obniżeń i pod blokami, a boki klina nie są przeszkodą: trafienie,
+      // nad którym do underLift wyżej (ponad oknem sondy) jest powierzchnia do jazdy, to spód — liczy się górna.
+      const lowY = groundHit.y, top = lowY + underLift;
+      if (top > y + up + EPS) {
+        Object.assign(lowHit, groundHit);
+        if (!(bvhGround(x, z, top, y + up) && groundHit.ny >= minNy && groundHit.y > lowY + EPS)) Object.assign(groundHit, lowHit);
+      }
+    }
     let gy = found ? groundHit.y : -Infinity;
     if (found) {
       out.y = gy; out.nx = groundHit.nx; out.ny = groundHit.ny; out.nz = groundHit.nz; out.surface = groundHit.surface;
@@ -372,13 +384,38 @@ export function createWorld(map, collisionGeometry, { minNy = 0.64, movable = MO
     return true;
   }
 
-  function resetMovables() {
+  // Ławki wracają na miejsca z pliku mapy. keepOut: punkty [x, z] (rider, znacznik sesji), na które ławka
+  // nie może wrócić — ławka, której miejsce leży bliżej niż clear od takiego punktu, zostaje tam, gdzie stoi;
+  // zostaje też ławka, na której miejscu stoi ławka zostawiona. Zwraca id zostawionych.
+  function resetMovables({ keepOut = [], clear = 0 } = {}) {
+    const home = new Map(), kept = new Set();
+    const moved = (m) => m.obj.p[0] !== m.orig.p[0] || m.obj.p[1] !== m.orig.p[1] || (m.obj.rot || 0) !== m.orig.rot;
+    if (keepOut.length) {
+      for (const [id, m] of movables) {
+        if (!moved(m)) continue;
+        const boxes = collisionShapesFor({ ...m.obj, p: m.orig.p.slice(), rot: m.orig.rot, y: m.orig.y }).filter((s) => s.kind === 'box').map(obb);
+        home.set(id, boxes);
+        if (keepOut.some(([x, z]) => boxes.some((b) => distXZ(b, x, z) < clear - EPS))) kept.add(id);
+      }
+      for (let grew = kept.size > 0; grew;) {
+        grew = false;
+        for (const [id, boxes] of home) {
+          if (kept.has(id)) continue;
+          const blocked = [...kept].some((k) => {
+            const cur = movables.get(k).held ? collisionShapesFor(movables.get(k).obj).filter((s) => s.kind === 'box').map(obb) : movables.get(k).boxes;
+            return boxes.some((a) => cur.some((b) => rectsOverlap(a, PLACE.pad, b)));
+          });
+          if (blocked) { kept.add(id); grew = true; }
+        }
+      }
+    }
     for (const [id, m] of movables) {
-      m.obj.p = m.orig.p.slice(); m.obj.rot = m.orig.rot; m.obj.y = m.orig.y;
+      if (!kept.has(id)) { m.obj.p = m.orig.p.slice(); m.obj.rot = m.orig.rot; m.obj.y = m.orig.y; }
       m.held = false;
       link(m);
       index.replaceObject(id, grindEdgesFor(m.obj));
     }
+    return [...kept];
   }
 
   function movableState() {

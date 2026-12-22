@@ -187,6 +187,14 @@ export function createSfx(bus, getRider, { AudioContextClass } = {}) {
         while (tickPhase >= 1) { tickPhase -= 1; if (n++ < MAX_TICKS) tick(rv.tickKind, rv.level); }
       } else tickPhase = 0;
     },
+    // Karta w tle: requestAnimationFrame staje, więc update nie ściszy pętli — toczenie i grind do zera od razu.
+    silence() {
+      if (!ctx) return;
+      levels.roll = 0; levels.grind = 0;
+      setLoop(roll, 0, 0, 0);
+      setLoop(grind, 0, 0, 0);
+      tickPhase = 0;
+    },
     // Do podglądu (?debug): stan kontekstu, węzły i licznik odpalonych efektów.
     debug: () => ({
       state: ctx ? ctx.state : 'none', volume, levels: { ...levels }, shots: { ...shots },

@@ -32,9 +32,11 @@ function travelHeading(cam, r) {
   return r.travelSign < 0 ? r.yaw + Math.PI : r.yaw;
 }
 
-export function stepFollowCam(cam, rider, world, dt, aspect) {
+// at: położenie, za którym idzie kamera — w grze interpolowane między krokami fizyki (to samo, w którym
+// rysowany jest model), żeby nierówna liczba kroków na klatkę nie szarpała obrazem. Bez niego: rider.
+export function stepFollowCam(cam, rider, world, dt, aspect, at = rider) {
   const v = cam.view;
-  const x = rider.x, y = rider.y, z = rider.z;
+  const x = at.x, y = at.y, z = at.z;
   if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) return v;
 
   const want = travelHeading(cam, rider);

@@ -106,6 +106,11 @@ export function mountTouchControls(root, raw, sources) {
   for (const [t, f] of win) window.addEventListener(t, f);
   for (const [t, f] of doc) document.addEventListener(t, f);
   layout();
+  // telefon i tablet: sterowanie widać od razu, nie dopiero po pierwszym dotknięciu
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) {
+    if (sources) sources.activate('touch');
+    setVisible(true);
+  }
 
   return {
     layout,

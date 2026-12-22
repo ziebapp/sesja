@@ -22,7 +22,7 @@ import { createLibrary } from './audio/library.js';
 import { createPlayer } from './audio/player.js';
 import { mountTouchControls } from './ui/touch-controls.js';
 import { loadSettings, saveSettings } from './storage/settings.js';
-import { loadBenches, saveBenches, clearBenches, applyBenches } from './storage/benches.js';
+import { loadBenches, saveBenches, applyBenches, restoreBenches } from './storage/benches.js';
 import { MOVABLE } from './map/furniture.js';
 import { SKATEBOARD_TRICKS } from './tricks/table.js';
 import { computePose, createPose } from './rider/pose.js';
@@ -71,7 +71,11 @@ function unlockAudio() {
 }
 window.addEventListener('pointerup', unlockAudio, true);
 window.addEventListener('keydown', unlockAudio, true);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && audioUnlocked) sfx.unlock(); });
+// W ukrytej karcie pętla gry (rAF) stoi i nikt nie ściszyłby szumu toczenia ani grinda: wyciszenie od razu.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sfx.silence();
+  else if (audioUnlocked) sfx.unlock();
+});
 
 // Sterowanie: jedno aktywne źródło pisze do raw; stepInput w każdym kroku fizyki.
 const raw = createRaw();
@@ -170,10 +174,10 @@ async function start() {
 
   menu.addItem('Przywróć ławki', () => {
     cancelCarry(carry, rider, world);
-    world.resetMovables();
-    clearBenches(storage, map.id);
+    const { kept } = restoreBenches(world, storage, map.id, { rider });
     syncBenches();
-    hud.showMessage('Ławki wróciły na swoje miejsca');
+    hud.showMessage(kept.length ? 'Ławki wróciły, poza miejscem, na którym stoisz albo masz znacznik'
+      : 'Ławki wróciły na swoje miejsca');
   });
 
   // Panel muzyki: głośność z panelu trafia do ustawień i do menu.
@@ -283,17 +287,21 @@ async function start() {
     built.setObjectTint(carry.id, carry.valid ? 'none' : 'bad');
   }
 
+  const drawn = { x: rider.x, y: rider.y, z: rider.z };   // położenie ridera na ekranie (interpolowane)
   function render(alpha) {
     let fx, fz;
     if (planMode) {
       placePlanCamera();
       fx = plan.x; fz = plan.z;
     } else {
-      const v = stepFollowCam(cam, rider, world, frameDt, camera.aspect);
+      // kamera idzie za tym samym położeniem, w którym rysowany jest model (prev + alpha), nie za ostatnim krokiem
+      const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
+      drawn.x = prev.x + (rider.x - prev.x) * a; drawn.y = prev.y + (rider.y - prev.y) * a; drawn.z = prev.z + (rider.z - prev.z) * a;
+      const v = stepFollowCam(cam, rider, world, frameDt, camera.aspect, drawn);
       camera.position.set(v.px, v.py, v.pz);
       camera.lookAt(v.tx, v.ty, v.tz);
       if (camera.fov !== v.fov) { camera.fov = v.fov; camera.updateProjectionMatrix(); }
-      fx = rider.x; fz = rider.z;
+      fx = drawn.x; fz = drawn.z;
     }
     model.apply(computePose(rider, tricks.pose, P, pose, frameDt), rider, prev, alpha);
     drawCarried(alpha);

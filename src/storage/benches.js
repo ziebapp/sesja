@@ -54,6 +54,21 @@ export function clearBenches(storage, mapId) {
   }
 }
 
+// „Przywróć ławki”: ławki wracają na miejsca z pliku mapy, ale nie na ridera ani na jego znacznik sesji
+// (rider nigdy nie stoi w bryle ławki; powrót do znacznika nie wrzuca go w ławkę). Taka ławka zostaje,
+// gdzie stoi, i zostaje w zapisie. Zwraca { kept: [id…] }.
+export function restoreBenches(world, storage, mapId, { rider = null, clear = CARRY.markerClear } = {}) {
+  const keepOut = [];
+  if (rider) {
+    keepOut.push([rider.x, rider.z]);
+    if (rider.marker) keepOut.push([rider.marker.x, rider.marker.z]);
+  }
+  const kept = world.resetMovables({ keepOut, clear }) || [];
+  if (kept.length) saveBenches(storage, mapId, world.movableState());
+  else clearBenches(storage, mapId);
+  return { kept };
+}
+
 // Narożniki prostopadłościanów obiektu postawionego w p z obrotem rot (rzut na ziemię).
 function boxes(obj, p, rot) {
   return collisionShapesFor({ ...obj, p: [p[0], p[1]], rot })
