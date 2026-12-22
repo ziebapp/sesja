@@ -5,7 +5,7 @@ import { NICK_MAX, cleanNick } from '../net/protocol.js';
 
 export const STATUS_TEXT = {
   idle: 'Załóż pokój i wyślij link znajomym. Do 8 osób, łączycie się bezpośrednio między przeglądarkami.',
-  invited: 'Masz zaproszenie do pokoju. Wpisz nick i dołącz.',
+  invited: 'Wpisz swoją nazwę i dołącz do wspólnej sesji.',
   loading: 'Łączenie…',
   joining: 'Łączenie…',
   online: 'Pokój działa. Wyślij link, żeby ktoś dołączył.',
@@ -52,9 +52,9 @@ export function createRoomPanel(root, {
   }
 
   const nickLi = node(list, 'li', 'menu-item');
-  const nickLabel = node(nickLi, 'label', 'menu-label', 'Twój nick');
+  const nickLabel = node(nickLi, 'label', 'menu-label', 'Twoja nazwa');
   const nick = node(nickLi, 'input', 'room-nick');
-  Object.assign(nick, { type: 'text', maxLength: NICK_MAX, placeholder: 'np. hamer', id: 'room-nick', enterKeyHint: 'done' });
+  Object.assign(nick, { type: 'text', maxLength: NICK_MAX, placeholder: 'nazwa', id: 'room-nick', enterKeyHint: 'done' });
   nick.setAttribute('autocomplete', 'off');
   nick.setAttribute('autocapitalize', 'off');
   nick.setAttribute('spellcheck', 'false');
@@ -76,7 +76,7 @@ export function createRoomPanel(root, {
   const leaveRow = button('Wyjdź z pokoju', () => onLeave());
   const backRow = button('Wróć do gry', () => api.close());
   const help = node(panel, 'p', 'music-help',
-    'Czat: Enter albo ikona dymku pod minimapą. Dopisek &gracz=Imię na końcu linku ustawia nick zaproszonej osoby. Pad: krzyżak ↑ ↓ wybór, A wybiera, B zamyka.');
+    'Czat: Enter albo ikona dymku pod minimapą. Pad: krzyżak ↑ ↓ wybór, A wybiera, B zamyka.');
   void help;
 
   let open = false, focus = 0, state = { status: 'idle', room: null, link: '', nick: '', players: [] };
