@@ -121,7 +121,7 @@ export function createRoomPanel(root, {
   function share() {
     if (!state.link || !canShare()) return;
     try {
-      const p = navigator.share({ title: 'Sesja', text: 'Wbijaj na sesję', url: state.link });
+      const p = navigator.share({ title: '66300sport', text: 'Wbijaj na sesję', url: state.link });
       if (p && p.catch) p.catch(() => {});
     } catch { /* anulowane albo niedostępne */ }
   }
