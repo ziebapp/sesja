@@ -156,7 +156,7 @@ async function start() {
   const dbgX = num('x'), dbgZ = num('z'), dbgYaw = num('yaw');
   const dbgAt = params.has('debug') && Number.isFinite(dbgX) && Number.isFinite(dbgZ);
   // Start zawsze przy ratuszu, twarzą do niego (ustalenie z 22.12); docelowo trafi do wypieku mapy.
-  const START = map.id === 'miedzyrzecz' ? { p: [634, -135], rot: 1.5708 } : map.spawn;
+  const START = map.id === 'miedzyrzecz' ? { p: [634, -135], rot: 0 } : map.spawn;
   const [sx, sz] = dbgAt ? [dbgX, dbgZ] : START.p;
   const syaw = params.has('debug') && Number.isFinite(dbgYaw) ? dbgYaw : START.rot;
   const g = {};
