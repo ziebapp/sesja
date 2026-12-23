@@ -6,6 +6,7 @@ import { stepSteerCmd } from './steer.js';
 import { stepAir, stepBail, canPop, pop } from './ride-air.js';
 import { stepSlide } from './ride-slide.js';
 import { tryStartGrind, stepGrind, noteRollOff, tryStartManual, stepManual, tryManualOnLanding, exitManualOnPop } from './ride-grind.js';
+import { foilHook } from './ride-foil.js';   // FOIL: tryb pump foila na wodzie
 
 const EPS = 1e-9;              // tolerancja porównań zmiennoprzecinkowych, nie strojenie
 const BAIL_DIR_MIN = 1e-3;     // m/s: poniżej kierunek gleby bierze się z ustawienia deski (tolerancja liczbowa)
@@ -181,6 +182,7 @@ export function step(rider, input, world, P) {
     default: break;
   }
   if (rider.mode === 'air' && (mode0 === 'ground' || mode0 === 'manual' || mode0 === 'powerslide')) noteRollOff(rider, world, P);
+  if (foilHook(rider, input, world, P)) return;   // FOIL: woda z prędkością = pump foil (ride-foil.js)
   if (input.released.jump) {
     if (canPop(rider, P)) { exitManualOnPop(rider); pop(rider, world, P); }
     rider.crouchT = 0;

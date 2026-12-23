@@ -128,6 +128,22 @@ export function createSnapshot() {
   return a;
 }
 
+// Pump foil w migawce, bez zmiany PROTO i długości migawki (starsza wersja gry dalej ją rozumie):
+//  - bit FOIL_FLAG w polu „pojazd”: starsza gra nie zna takiego numeru sprzętu i zostawia model deski,
+//  - tryb: 'grind' (poza balansu — tak rysuje foila także nadawca) albo 'bail' po upadku do wody,
+//  - przechył deski (rad) w polu pozy walkPhase, które poza niesieniem ławki nic nie znaczy (carry = 0).
+// Wysokość nad wodą wynika z y; lustro wody odbiorca sonduje u siebie. Starsza gra pokaże ridera na desce nad wodą.
+export const FOIL_FLAG = 16;
+export const VEHICLE_MASK = FOIL_FLAG - 1;
+export const FOIL_ROLL_LIMIT = 1.5;   // rad
+const WALK_AT = SNAP.POSE + POSE_FIELDS.indexOf('walkPhase');
+export function markFoilSnapshot(out, roll, splash = false) {
+  out[SNAP.VEHICLE] = (out[SNAP.VEHICLE] & VEHICLE_MASK) | FOIL_FLAG;
+  out[SNAP.MODE] = MODES.indexOf(splash ? 'bail' : 'grind');
+  out[WALK_AT] = fin(roll) ? r3(clamp(roll, -FOIL_ROLL_LIMIT, FOIL_ROLL_LIMIT)) : 0;
+  return out;
+}
+
 // Wpisuje stan ridera i jego pozę do gotowej tablicy (bez nowych obiektów); wysyłka: JSON.stringify(out).
 export function fillSnapshot(out, t, rider, pose, trick = '', vehicle = 0) {
   out[SNAP.T] = Math.round(t);

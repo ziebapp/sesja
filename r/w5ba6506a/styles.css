@@ -75,6 +75,7 @@ body.minimap-on .hud-marker{left:calc(14px + env(safe-area-inset-left))}
 .touch-marker,.touch-recall,.touch-music,.touch-menu{font-size:20px}
 .touch-carry{display:none;font-size:12px}
 .touch-carry.shown{display:flex}
+.touch-btn.off{display:none}
 .touch-stick{border:2px solid rgba(255,248,236,.35);background:rgba(30,22,14,.18);opacity:.5}
 .touch-stick.held{opacity:1}
 .touch-knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(255,248,236,.6)}
@@ -185,7 +186,7 @@ body.minimap-on .hud-message{top:calc(224px + env(safe-area-inset-top))}
 .mp-chat{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(44px + env(safe-area-inset-top));width:min(340px,calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));min-height:40px;pointer-events:none;font:600 13px/1.25 system-ui,-apple-system,sans-serif;color:#fff8ec}
 body.minimap-on .mp-chat{top:calc(172px + env(safe-area-inset-top))}
 .mp-chat-btn{position:absolute;left:0;top:0;display:none;align-items:center;justify-content:center;box-sizing:border-box;width:40px;height:40px;padding:0;border-radius:50%;color:inherit;background:rgba(30,22,14,.32);border:2px solid rgba(255,248,236,.55);pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
-body.touch-on .mp-chat.on .mp-chat-btn{display:flex}
+.mp-chat.on .mp-chat-btn{display:flex;cursor:pointer}
 .mp-chat.typing .mp-chat-btn{display:none!important}
 .mp-chat-ico{position:relative;width:16px;height:11px;border:2px solid currentColor;border-radius:5px;margin-top:-4px}
 .mp-chat-ico::after{content:"";position:absolute;left:3px;bottom:-7px;border:3px solid transparent;border-top-color:currentColor;border-left-color:currentColor}
@@ -194,7 +195,7 @@ body.touch-on .mp-chat.on .mp-chat-btn{display:flex}
 .mp-chat-input{box-sizing:border-box;width:100%;height:40px;padding:6px 12px;font:500 16px/1.2 system-ui,-apple-system,sans-serif;color:#fff8ec;background:rgba(30,22,14,.88);border:1px solid rgba(255,248,236,.6);border-radius:10px;outline:none;pointer-events:auto;-webkit-user-select:text;user-select:text}
 .mp-chat-input:focus{border-color:#ffd36b}
 .mp-feed{list-style:none;margin:0;padding:0}
-body.touch-on .mp-chat.on .mp-feed{margin-left:48px}
+.mp-chat.on .mp-feed{margin-left:48px}
 .mp-chat.typing .mp-feed{margin:46px 0 0!important}
 .mp-line{width:fit-content;max-width:100%;box-sizing:border-box;margin:0 0 3px;padding:2px 8px;border-radius:8px;background:rgba(30,22,14,.5);overflow-wrap:anywhere;transition:opacity .4s}
 .mp-line.out{opacity:0}

@@ -82,6 +82,7 @@ export function createTouchMapper(layout) {
   const pending = { down: new Set(), up: new Set(), flick: null };
   let axisX = 0, axisY = 0;
   let carryVisible = false, carryDown = false;   // niewidoczny przycisk carry nie przechwytuje dotknięć
+  const hidden = new Set();                      // przyciski schowane na czas trybu (pump foil: Grab, Grind) też nie
 
   const holders = name => {
     let n = 0;
@@ -115,7 +116,7 @@ export function createTouchMapper(layout) {
 
   function hitButton(x, y) {
     for (const name of BUTTONS) {
-      if (name === 'carry' && !carryVisible) continue;
+      if ((name === 'carry' && !carryVisible) || hidden.has(name)) continue;
       const c = layout.buttons[name];
       if (c && inside(c, x, y)) return name;
     }
@@ -172,6 +173,13 @@ export function createTouchMapper(layout) {
       for (const [id, p] of [...pointers]) if (p.kind === 'button' && p.name === 'carry') release(id);
     },
     isCarryVisible: () => carryVisible,
+    // przyciski schowane (np. Grab i Grind na pump foilu): nie łapią dotknięć, trzymane są puszczane
+    setHidden(names) {
+      hidden.clear();
+      for (const n of names || []) if (BUTTONS.includes(n)) hidden.add(n);
+      for (const [id, p] of [...pointers]) if (p.kind === 'button' && hidden.has(p.name)) release(id, true);
+    },
+    isHidden: name => hidden.has(name),
     // do rysowania: środek i wychylenie gałki, przyciski trzymane palcem,
     // flick: palec na Skoku { ox, oy, dx, dy, dir }
     view() {

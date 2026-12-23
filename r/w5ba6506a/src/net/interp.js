@@ -3,7 +3,12 @@
 // dwiema sąsiednimi. Gdy nowych brakuje, rider jedzie dalej z ostatnią prędkością najwyżej 250 ms,
 // potem stoi i blednie. Zegar nadawcy przeliczany jest na nasz po najszybszej dostawie (bez drgań sieci).
 import { createPose, POSE_FIELDS } from '../rider/pose.js';
-import { SNAP, MODES, POSE_COUNT } from './protocol.js';
+import { SNAP, MODES, POSE_COUNT, FOIL_FLAG, VEHICLE_MASK, FOIL_ROLL_LIMIT } from './protocol.js';
+import { VEHICLE_IDS } from '../vehicles/ids.js';
+import { VEHICLES } from '../vehicles/params.js';
+
+// Sprzęty, które w ogóle mają foila (BMX nie): bit foila przy innym numerze to podrobiona migawka i jest pomijany.
+const FOIL_VEHICLE = VEHICLE_IDS.map(id => !!VEHICLES[id] && VEHICLES[id].foil !== false);
 
 export const INTERP = Object.freeze({
   delay: 120,          // ms opóźnienia obrazu
@@ -33,8 +38,9 @@ export function createInterp() {
 
 // Obraz zdalnego ridera: pola jak rider (dla modelu), poza, nazwa triku, krycie.
 export function createRemoteView() {
+  // foil: rider na pump foilu (bit w polu „pojazd” migawki); foilRoll: przechył deski, rad
   return { x: 0, y: 0, z: 0, yaw: 0, stanceSign: 1, mode: 'ground', vehicle: 0, speed: 0,
-    pose: createPose(), trick: '', alpha: 1, visible: false, age: 0 };
+    pose: createPose(), trick: '', alpha: 1, visible: false, age: 0, foil: false, foilRoll: 0 };
 }
 
 // Nowa migawka (wynik decode) odebrana w chwili now (ms naszego zegara). Zwraca false, gdy odrzucona.
@@ -63,15 +69,19 @@ function discrete(view, s) {
   const n = s.n;
   view.mode = MODES[n[iMode]];
   view.stanceSign = n[iStance];
-  view.vehicle = n[iVehicle];
+  view.vehicle = n[iVehicle] & VEHICLE_MASK;
+  view.foil = (n[iVehicle] & FOIL_FLAG) !== 0 && FOIL_VEHICLE[view.vehicle] === true;
   view.speed = Math.hypot(n[iVx], n[iVz]);
   view.trick = s.trick;
 }
 
 // Stan do narysowania w chwili now. view.visible = false, gdy nie ma jeszcze żadnej migawki.
 export function sampleInterp(buf, now, view) {
+  return foilRoll(sampleRaw(buf, now, view));
+}
+function sampleRaw(buf, now, view) {
   const items = buf.items;
-  if (!items.length) { view.visible = false; return view; }
+  if (!items.length) { view.visible = false; view.foil = false; return view; }
   view.visible = true;
   const tp = now - buf.offset - INTERP.delay;
   const last = items[items.length - 1];
@@ -109,6 +119,14 @@ export function sampleInterp(buf, now, view) {
     view.pose[POSE_FIELDS[k]] = va + (POSE_ANGULAR[k] ? wrap(d) : d) * u;
   }
   discrete(view, u < 0.5 ? a : b);
+  return view;
+}
+
+// Przechył foila jedzie w polu pozy walkPhase (protocol.js): po próbkowaniu trafia do view.foilRoll, a poza dostaje 0.
+function foilRoll(view) {
+  const v = view.pose.walkPhase;
+  view.foilRoll = view.foil && Number.isFinite(v) ? Math.max(-FOIL_ROLL_LIMIT, Math.min(FOIL_ROLL_LIMIT, v)) : 0;
+  if (view.foil) view.pose.walkPhase = 0;
   return view;
 }
 

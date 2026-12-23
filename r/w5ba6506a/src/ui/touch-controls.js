@@ -17,6 +17,8 @@ const LABELS = {
   carry: ['Ławka', 'Przenieś ławkę'],
 };
 
+const FOIL_HIDDEN = ['grab', 'grind'];   // przyciski triku bez działania na pump foilu
+
 function div(parent, cls, text = '') {
   const n = document.createElement('div');
   n.className = cls;
@@ -59,7 +61,7 @@ export function mountTouchControls(root, raw, sources) {
   const mapper = createTouchMapper(current);
   const active = () => !sources || sources.isActive('touch');
   let visible = false;
-  let carryOn = false;
+  let carryOn = false, foilOn = false;
 
   const place = (node, c) => {
     node.style.left = `${c.cx - c.r}px`; node.style.top = `${c.cy - c.r}px`;
@@ -181,6 +183,17 @@ export function mountTouchControls(root, raw, sources) {
       els.carry.classList.toggle('shown', on);
       draw();
     },
+    // pump foil: Grab i Grind nic tam nie robią, więc znikają (dotknięcie w ich miejscu to pompnięcie); Skok pompuje
+    setFoil(on) {
+      on = !!on;
+      if (foilOn === on) return;
+      foilOn = on;
+      mapper.setHidden(on ? FOIL_HIDDEN : []);
+      for (const name of FOIL_HIDDEN) els[name].classList.toggle('off', on);
+      box.classList.toggle('foil', on);
+      flush();
+    },
+    isFoil: () => foilOn,
     destroy() {
       for (const [t, f] of win) window.removeEventListener(t, f);
       for (const [t, f] of doc) document.removeEventListener(t, f);

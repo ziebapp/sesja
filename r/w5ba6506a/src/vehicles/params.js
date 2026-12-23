@@ -74,10 +74,15 @@ export const VEHICLES = { skateboard: {
              stableT: 0.8, stableLambda: 0.25, slideMu: 1.6,
              stepOffSteer: 0.7, stepOffHold: 0.15, stepOffSlack: 0.05, stepOffMinT: 0.25,
              stepOffSpeed: 1.3, stepOffHop: 0.9, stepOffClear: 0.3 },
-  manual:  { lambda0: 1.8, lambdaGrow: 0.25, inputK: 5, bal0: 0.15, minEntry: 1.5, minSpeed: 0.8,
+  manual:  { lambda0: 1.8, lambdaGrow: 0.20, inputK: 6, bal0: 0.15, minEntry: 1.5, minSpeed: 0.8,   // łatwy balans: wolniejszy wzrost λ, mocniejsza kontra
              steerScale: 0.5, landWindow: 0.20 },
-  balance: { kick: 0.15, kickPeriod: 0.4 },
-  balanceAssist: 1,                                     // mnoży λ balansu grinda i manuala
+  // Balans manuala i grinda (ride-grind.js, stepBalance): szarpnięcie kick co kickPeriod w stronę przechyłu (kickToward);
+  // ease × λ (0,7 = przechył narasta ok. 30% wolniej); strefa bezpieczna |b| < safe, w której narasta tylko ×inner;
+  // damp 1/s tłumi rozpędzony znacznik; stickWins: drążek wychylony bardziej wyłącza przechył telefonu.
+  // Cel (test/physics/balance-easy.test.js): leniwy gracz — kontra dopiero za 60% paska, 250 ms reakcji — trzyma
+  // manual i grind 6 s; kto nie kontruje wcale, leży po ok. 3–5 s.
+  balance: { kick: 0.105, kickPeriod: 0.4, kickToward: true, ease: 0.7, safe: 0.35, inner: 0.4, damp: 2, stickWins: 0.2 },
+  balanceAssist: 1,                                     // mnoży λ balansu grinda i manuala (ustawienie „Ułatwienie balansu”)
   autoPush: false,                                      // samo odpychanie do drive.cruise; gra bierze je z ustawień
   autoGrind: false,                                     // samo łapanie krawędzi w locie (bez przycisku); gra bierze je z ustawień
   // Lądowanie. δ: kąt między deską a kierunkiem jazdy przy przyziemieniu (0..180°), liczony powyżej minSpeed.
@@ -163,9 +168,10 @@ const BMX = {
   pump:    { auto: 0.05, crouch: 0.08, minSlope: 0.08 },        // Δv = k·v·|Δθ| na załamaniu wklęsłym w zjeździe
   fakie:   { steerScale: 0.6, pedalBrake: 2.0, outMaxSpeed: 5.0, outKeep: 0.75, lineHold: 2.5 },
   pivot:   { kickMaxSpeed: 1.5, kickMinSlope: 15 * deg, stickMin: 0.9, stickHold: 0.35 },
-  balance: { kick: 0.12, kickPeriod: 0.45 },
+  balance: { kick: 0.084, kickPeriod: 0.45 },             // reszta pól łatwego balansu jak na desce (warstwy niżej)
   balanceAssist: 1,
   autoPush: false,
+  foil: false,                                          // FOIL: pump foil tylko na desce; rower w wodzie wraca na brzeg jak dawniej
   // Lądowanie roweru: czysto do maxAngle od kierunku jazdy (przodem albo tyłem — fakie), między nimi gleba.
   // Bez powerslide'u: koła nie szurają bokiem. freeAngle: do tego kąta bez straty prędkości.
   landing: { maxAngle: 25 * deg, cleanAngle: 25 * deg, slideMax: 155 * deg, freeAngle: 10 * deg, powerslide: false,

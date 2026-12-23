@@ -15,17 +15,35 @@ const near = { edgeId: -1, u: 0, px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0, dist:
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const sgn = v => (v < 0 ? -1 : 1);
 
-// Balans: b̈ = λ²·b + u, λ = (lambda0 + lambdaGrow·modeT)·balanceAssist·ramp; co kickPeriod impuls ±kick.
+// Balans: b̈ = λ²·s(b) + u − damp·ḃ, λ = (lambda0 + lambdaGrow·modeT)·balanceAssist·ramp·ease; co kickPeriod impuls kick.
 // ramp: początek grinda prawie stabilny (grindRamp), manual 1.
+// Łatwy balans (P.balance): ease spowalnia narastanie przechyłu; w strefie bezpiecznej |b| < safe przechył rośnie
+// tylko ×inner (s(b) = inner·b, dalej s rośnie jak b, bez skoku na granicy); damp tłumi rozpędzony znacznik, żeby
+// spóźniona kontra nie przerzucała go na drugą stronę. Szarpnięcie idzie w stronę przechyłu (kickToward: przy
+// znaczniku dokładnie w środku losowo), więc kto nie kontruje, przewraca się po kilku sekundach, a kto kontruje
+// z opóźnieniem, nie dostaje ciosu w plecy. Bez tych pól (stare zestawy parametrów) zostaje dawny wzór.
 function stepBalance(r, B, u, P, dt, ramp = 1) {
-  const lambda = (B.lambda0 + B.lambdaGrow * r.modeT) * P.balanceAssist * ramp;
+  const Q = P.balance;
+  const lambda = (B.lambda0 + B.lambdaGrow * r.modeT) * P.balanceAssist * ramp * (Q.ease ?? 1);
   r.kickT += dt;
-  if (r.kickT >= P.balance.kickPeriod - EPS) {
-    r.kickT -= P.balance.kickPeriod;
-    r.balVel += r.rng() < 0.5 ? -P.balance.kick : P.balance.kick;
+  if (r.kickT >= Q.kickPeriod - EPS) {
+    r.kickT -= Q.kickPeriod;
+    const roll = r.rng() < 0.5 ? -1 : 1;
+    r.balVel += (Q.kickToward && r.bal !== 0 ? sgn(r.bal) : roll) * Q.kick;
   }
-  r.balVel += (lambda * lambda * r.bal + u) * dt;
+  const safe = Q.safe ?? 0, inner = Q.inner ?? 1, a = Math.abs(r.bal);
+  const lean = a > safe ? sgn(r.bal) * (a - safe * (1 - inner)) : r.bal * inner;
+  r.balVel += (lambda * lambda * lean + u - (Q.damp ?? 0) * r.balVel) * dt;
   r.bal += r.balVel * dt;
+}
+
+// Wejście balansu: drążek i przechył telefonu (input.tiltX / tiltY, −1..1; bez czujnika 0). Drążek wychylony
+// ponad balance.stickWins wygrywa sam; inaczej oba się sumują.
+function balanceIn(stick, tilt, P) {
+  const t = Number.isFinite(tilt) ? tilt : 0;
+  if (t === 0 || Math.abs(stick) > (P.balance.stickWins ?? 0)) return stick;
+  const v = stick + t;
+  return v < -1 ? -1 : v > 1 ? 1 : v;
 }
 
 function resetBalance(r, bal0) {
@@ -290,7 +308,9 @@ export function stepGrind(r, input, world, P, dt) {
   const g = P.grind;
 
   const axisIn = r.balAxis === 'fore' ? input.lean : input.steer;
-  stepBalance(r, g, g.inputK * axisIn, P, dt, grindRamp(g, r.modeT));
+  // przechył telefonu kontruje balans, ale nie zrzuca z krawędzi (zejście w bok czyta sam drążek)
+  const balIn = balanceIn(axisIn, r.balAxis === 'fore' ? input.tiltY : input.tiltX, P);
+  stepBalance(r, g, g.inputK * balIn, P, dt, grindRamp(g, r.modeT));
   if (Math.abs(r.bal) >= 1) {
     endGrind(r, 'bail');
     startBail(r, 'balance');
@@ -396,7 +416,7 @@ export function stepManual(r, input, world, P, dt) {
 
   // pochylenie w przód opuszcza nos (w nose manualu podnosi tył, więc znak odwrotny)
   const noseSign = r.manualNose ? -1 : 1;
-  stepBalance(r, M, -M.inputK * input.lean * noseSign, P, dt);
+  stepBalance(r, M, -M.inputK * balanceIn(input.lean, input.tiltY, P) * noseSign, P, dt);
   if (r.bal >= 1) {
     endManual(r, 'bail');
     startBail(r, 'balance');

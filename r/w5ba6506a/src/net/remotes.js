@@ -7,6 +7,7 @@ import { VEHICLE_IDS } from '../vehicles/ids.js';
 import { lensParams, lensScreenFromSource } from '../scene/lens.js';
 import { createInterp, createRemoteView, pushSnapshot, sampleInterp, trimInterp, labelFade, LABEL } from './interp.js';
 import { SLOT_COLORS, ROOM_MAX } from './room.js';
+import { createRemoteFoil, fadeMaterials } from '../foil/foil-remote.js';   // FOIL: zdalny rider na pump foilu
 
 const SHADOW_DIST = 60;      // m od kamery: dalej cień kontaktowy nie jest liczony
 const AWAY_TEXT = ' (nieobecny)';
@@ -16,6 +17,8 @@ export function createRemotes({ scene, labelRoot }) {
   const dots = [];                                   // kropki na minimapę: ta sama tablica co klatkę
   const dotPool = Array.from({ length: ROOM_MAX }, () => ({ x: 0, z: 0, color: '#fff', name: '' }));
   const v = new THREE.Vector3();
+  const foils = createRemoteFoil({ scene });         // FOIL
+  let lastNow = null;
 
   function labelText(r) {
     r.name.textContent = (r.nick || 'Gracz') + (r.away ? AWAY_TEXT : '');
@@ -33,11 +36,13 @@ export function createRemotes({ scene, labelRoot }) {
   }
 
   function dispose(r) {
+    foils.drop(r);                                   // FOIL: kilwater zdalnego ridera
     disposeModel(r);
     r.label.remove();
   }
 
   function disposeModel(r) {
+    foils.modelGone(r);                              // FOIL: siatka foila znika razem z modelem
     scene.remove(r.model.group, r.model.shadow);
     const mats = new Set();
     r.model.group.traverse((o) => {
@@ -99,6 +104,8 @@ export function createRemotes({ scene, labelRoot }) {
     // lensDiag: połowa kąta obiektywu po przekątnej (0 = bez obiektywu) — podpisy idą przez to samo odwzorowanie co obraz.
     update(now, camera, world, w, h, lensDiag = 0) {
       dots.length = 0;
+      const dt = lastNow === null ? 0 : Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
       const lp = lensDiag > 0 ? lensParams(w / h, lensDiag) : null;
       for (const r of bySlot) {
         if (!r) continue;
@@ -107,13 +114,15 @@ export function createRemotes({ scene, labelRoot }) {
         // sprzęt z migawki: inny niż narysowany → nowy model (deska / BMX)
         if (view.visible && VEHICLE_IDS[view.vehicle] && view.vehicle !== r.vehicle) { disposeModel(r); build(r, view.vehicle); }
         const g = r.model.group;
-        if (!view.visible) { g.visible = false; r.model.shadow.visible = false; if (r.labelOn) { r.labelOn = false; r.label.classList.remove('on'); } continue; }
+        if (!view.visible) { foils.update(r, view, world, dt, Infinity); g.visible = false; r.model.shadow.visible = false; if (r.labelOn) { r.labelOn = false; r.label.classList.remove('on'); } continue; }
         g.visible = true;
         r.model.apply(view.pose, view, null, 1);
         const alpha = r.away ? Math.min(view.alpha, 0.45) : view.alpha;
-        setAlpha(r, alpha);
         const cp = camera.position;
         const dist = Math.hypot(view.x - cp.x, view.y - cp.y, view.z - cp.z);
+        foils.update(r, view, world, dt, dist);      // FOIL: deska-foil, przechył i kilwater zdalnego ridera
+        fadeMaterials(r);                            // FOIL: deska-foil blednie razem z riderem
+        setAlpha(r, alpha);
         if (dist < SHADOW_DIST && alpha > 0.5) r.model.placeShadow(world);
         else r.model.shadow.visible = false;
         const d = dotPool[dots.length];
@@ -142,6 +151,7 @@ export function createRemotes({ scene, labelRoot }) {
     dots: () => dots,
     clear() { for (let s = 0; s < ROOM_MAX; s++) api.remove(s); dots.length = 0; },
     get: slot => bySlot[slot],
+    foils,
   };
   return api;
 }

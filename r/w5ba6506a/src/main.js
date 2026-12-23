@@ -36,6 +36,7 @@ import { computePose, createPose } from './rider/pose.js';
 import { createMultiplayer } from './net/session.js';
 import { createShots } from './replay/shots.js';   // [ujęcia]
 import { createCrewShots, FAIL_TEXT } from './replay/crew.js';   // [ujęcia] zapowiedź i przesłanie ujęcia w pokoju
+import { createFoilGame } from './foil/foil-game.js';   // FOIL: pump foil na wodzie
 
 const params = new URLSearchParams(location.search);
 const RESPAWN_CAUSES = new Set(['outOfBounds', 'water']);
@@ -314,6 +315,13 @@ async function start() {
     Object.defineProperty(window.__sesja, 'timeScale', { get: () => timeScale.scale, enumerable: true });
   }
 
+  // FOIL: pump foil (deska na wodzie): wejście, model, woda, dźwięk, HUD — całość w src/foil/foil-game.js
+  // i balans telefonem (ten sam czujnik przechyłu także w manualu i grindzie; pytanie o zgodę z pierwszego dotknięcia)
+  const foil = createFoilGame({ root: ui, bus, scene, getModel: () => model, rider, combo, raw, sources, sfx, hud, menu, storage, touch,
+    getSettings: () => settings,
+    isPaused: () => menu.isOpen() || music.isOpen() || mapOpen() || multi.isOpen() || (!!ujecia && ujecia.isOpen()) });
+  if (params.has('debug')) window.__sesja.foil = foil;   // FOIL
+
   const at = (params.get('cam') || '').split(',').map(Number);
   [plan.x, plan.z] = at.length === 2 && at.every(Number.isFinite) ? at : map.spawn.p;
 
@@ -373,6 +381,7 @@ async function start() {
     const sign = stanceOf(settings);
     if (rider.stanceSign !== sign && rider.mode === 'ground') rider.stanceSign = sign;
     // fizyka albo niesienie ławki, triki, kombo; znacznik i powrót pominięte podczas niesienia
+    foil.preStep(input);   // FOIL: balans telefonem dokłada się do sterowania
     const res = stepPlay(play, input, world, P, CARRY, dt);
     emit(rider.events); emit(tricks.events); emit(combo.events); emit(carry.events);
     // powrót bezpieczeństwa (jedyne jego zdarzenie to bail z tą przyczyną) teleportuje ridera
@@ -442,7 +451,9 @@ async function start() {
       if (camera.fov !== v.fov) { camera.fov = v.fov; camera.updateProjectionMatrix(); }
       fx = drawn.x; fz = drawn.z;
     }
-    model.apply(computePose(rider, tricks.pose, P, pose, frameDt), rider, prev, alpha, frameDt);
+    const fv = foil.view(rider, pose, frameDt);   // FOIL: poza i widok ridera na foilu (null poza trybem foil)
+    model.apply(fv ? fv.pose : computePose(rider, tricks.pose, P, pose, frameDt), fv ? fv.rider : rider, prev, alpha, frameDt);
+    foil.draw(frameDt, !!ujecia && ujecia.isPlaying());   // FOIL: deska-foil, przechył, kilwater, HUD (w odtwarzaczu ujęć zwykła deska)
     model.placeShadow(world, !view3d.renderer.shadowMap.enabled);
     // [ujęcia] poza odtwarzaczem zapis klatki; w odtwarzaczu rider z nagrania i kamera ujęcia
     const shot = ujecia ? ujecia.frame(frameDt, paused()) : null;

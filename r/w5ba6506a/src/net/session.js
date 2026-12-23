@@ -5,7 +5,7 @@ import { createMesh } from './mesh.js';
 import { createRemotes } from './remotes.js';
 import { loadPeerTransport } from './peer-transport.js';
 import { makeRoomId, normalizeRoomId, roomLink, withRoomParam, SLOT_COLORS, FULL_TEXT } from './room.js';
-import { cleanNick, cleanChat, encodeChat, encodeLine, createSnapshot, fillSnapshot, createBucket, encodeMusic, MUSIC_MAX, SNAP_HZ, SNAP } from './protocol.js';
+import { cleanNick, cleanChat, encodeChat, encodeLine, createSnapshot, fillSnapshot, createBucket, encodeMusic, MUSIC_MAX, SNAP_HZ, SNAP , markFoilSnapshot } from './protocol.js';
 import { initialNick, saveNick, defaultNick } from '../storage/nick.js';
 import { initialOutfit, saveOutfit } from '../storage/outfit.js';
 import { cleanOutfit, sameOutfit } from '../rider/outfit.js';
@@ -237,6 +237,8 @@ export function createMultiplayer({
       if (mesh && t - lastSend >= SEND_MS && mesh.count() > 0 && !me.away) {
         lastSend = t;
         fillSnapshot(snap, t, rider, pose, t < trickUntil ? trick : '', rider.vehicle | 0);   // numer sprzętu: vehicles/ids.js
+        // pump foil: znacznik trybu i przechył deski w tej samej migawce (starsza gra pokaże deskę nad wodą)
+        if (rider.mode === 'foil' && rider.foil) markFoilSnapshot(snap, rider.foil.roll, rider.foil.state === 'splash');
         if (frozen) snap[SNAP.VX] = snap[SNAP.VY] = snap[SNAP.VZ] = 0;
         mesh.broadcast(JSON.stringify(snap));
       }

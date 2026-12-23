@@ -9,7 +9,7 @@ const TRICK_HOLD = 900;      // ms nazwy triku nad linią
 const BEST_HOLD = 2200;
 const MESSAGE_HOLD = 2000;
 const BAL_WARN = 0.65;       // |bal| powyżej: znacznik w kolorze ostrzegawczym
-const BAL_ZONE = 0.30;       // szerokość środkowej (bezpiecznej) strefy paska, ułamek długości
+const BAL_ZONE = 0.35;       // szerokość środkowej (bezpiecznej) strefy paska, ułamek długości (= balance.safe w params.js)
 
 // Stan wskaźnika balansu (bez DOM): manual → pionowy, grind → poziomy, inne tryby → null (ukryty).
 // pos 0..1 wzdłuż paska (0,5 = środek): w poziomym od lewej (bal > 0 w prawo), w pionowym od góry.
