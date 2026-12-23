@@ -381,7 +381,8 @@ export function kerbTopLine(ring, cum, s, e, terrain, h) {
       if (!(len > EPS) || hi - lo <= EPS) continue;
       const j = (i + 1) % n, ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
       const ts = [0, ...terrain.cuts(ax, az, bx, bz), 1];
-      const hs = ts.map((t) => terrain.heightAt(ax + (bx - ax) * t, az + (bz - az) * t) + h);
+      const yAt = terrain.vertexY || terrain.heightAt;      // wierzchołki siatki podłoża (z poprawkami drzazg)
+      const hs = ts.map((t) => yAt(ax + (bx - ax) * t, az + (bz - az) * t) + h);
       const t0 = (lo - a0) / len, t1 = (hi - a0) / len;
       const at = (t) => {
         let k = 0;

@@ -5,7 +5,8 @@ import { POSE_FIELDS } from '../rider/pose.js';
 import { ROOM_MAX } from './room.js';
 import { cleanOutfit, OUTFIT_LEN } from '../rider/outfit.js';
 
-export const PROTO = 1;
+// 2: wydanie z terenem (położenia mają wysokości terenu; wydanie płaskie, PROTO 1, odrzuca tych graczy i odwrotnie)
+export const PROTO = 2;
 export const MAX_MESSAGE = 900;       // znaków; migawka ma ok. 250
 export const NICK_MAX = 16;
 export const CHAT_MAX = 120;

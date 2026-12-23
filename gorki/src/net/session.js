@@ -30,6 +30,10 @@ function makeSid() {
 // Wydanie z terenem ma własny pokój: położenia (wysokości) różnią się od mapy płaskiej, więc gracze
 // obu wydań nie spotykają się w jednej sesji.
 export const DEFAULT_ROOM = 'mrzeczt4';
+// Pokój wydania płaskiego: link albo zakładka z ?pokoj=mrzeczsk (wydanie płaskie samo wpisuje go do adresu)
+// prowadzi w wydaniu z terenem do pokoju tego wydania.
+export const FLAT_ROOM = 'mrzeczsk';
+export const roomFromParam = (v) => { const id = normalizeRoomId(v || DEFAULT_ROOM); return id === FLAT_ROOM ? DEFAULT_ROOM : id; };
 
 export function createMultiplayer({
   root, params, storage = null, scene, world, bus, hud, isBlocked = () => false,
@@ -39,7 +43,7 @@ export function createMultiplayer({
   const me = { sid: makeSid(), nick: initialNick(params.get('gracz'), storage), away: document.hidden,
     outfit: initialOutfit(params.get('stroj'), storage) };
   // Jeden stały pokój ekipy: kto otwiera grę, jest w tej samej sesji. ?pokoj= daje inny pokój, ?solo wyłącza sieć.
-  let room = params.has('solo') ? '' : normalizeRoomId(params.get('pokoj') || DEFAULT_ROOM);
+  let room = params.has('solo') ? '' : roomFromParam(params.get('pokoj'));
   let mesh = null, timer = null, status = 'idle', joinSerial = 0;
   let lastSend = -Infinity, trick = '', trickUntil = 0;
   const snap = createSnapshot();

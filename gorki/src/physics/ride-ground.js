@@ -7,9 +7,22 @@ import { steerOmegaLimit, stepLean } from './steer.js';
 
 const EPS = 1e-9;              // tolerancja porównań zmiennoprzecinkowych, nie strojenie
 const PUSH_THRESHOLD = 0.5;    // „push > 0,5” z formuły odepchnięcia
-const BORDER_REACH = 6;        // m: na tylu metrach przed granicą mapy prędkość spada do BORDER_CREEP (world.borderAhead)
+const STEEP_TOL = 0.02;        // ułamek prędkości: mniejsza składowa w głąb stromego podłoża to już ślizg wzdłuż niego
+const STEEP_STUCK = 0.1;       // s: tyle ślizg wzdłuż stromego podłoża może stać w miejscu, zanim rider się zatrzyma
+const BORDER_RATE = 1.6;       // 1/s: przed granicą mapy prędkość w jej stronę najwyżej tyle × odległość (3 m: 4,8 m/s, 1 m: 1,6 m/s)
 const BORDER_CREEP = 1.0;      // m/s: z taką prędkością rider dojeżdża do samej granicy (zatrzymuje go ściana domeny)
-const BORDER_BRAKE = 30;       // m/s²: najmocniejsze hamowanie przed granicą (gdy rider wpada w pas z boku albo po lądowaniu)
+const BORDER_BRAKE = 60;       // m/s²: najmocniejsze hamowanie przed granicą (gdy rider wpada w pas z boku albo w locie)
+
+// Granica mapy: prędkość pozioma v w kierunku (ux, uz) po kroku dt — na ostatnich metrach przed granicą
+// (world.borderAhead) maleje liniowo z odległością, tak by dojechać do niej prawie bez prędkości. Wspólne
+// dla jazdy i lotu (ride-air.js): kto wskakuje w pas przy granicy, też zwalnia, zamiast uderzyć w ścianę domeny.
+export function borderSpeed(world, x, z, ux, uz, v, P, dt) {
+  if (!world.borderAhead || !(v > 0)) return v;
+  const d = world.borderAhead(x, z, ux, uz);
+  if (!(d < Infinity)) return v;
+  const vMax = Math.max(BORDER_CREEP, Math.max(0, d - P.collide.radius) * BORDER_RATE);
+  return v > vMax ? Math.max(vMax, v - BORDER_BRAKE * dt) : v;
+}
 const TANGENT_TOL = 1e-6;      // sinus kąta, poniżej którego ruch jest styczny do przeszkody (tolerancja liczbowa)
 
 const hit = { t: 0, nx: 0, nz: 0, stepHeight: 0 };
@@ -186,13 +199,7 @@ export function stepGround(r, input, world, P, dt) {
   if (v < 0) { r.travelSign = -r.travelSign; v = -v; }        // stok stacza wstecz
   if (input.brake > 0 && v < drive.stopSpeed) v = 0;
   // granica mapy: na ostatnich metrach jazda w jej stronę zwalnia tak, by dojechać do niej prawie bez prędkości
-  if (hill && world.borderAhead && v > 0) {
-    const d = world.borderAhead(r.x, r.z, r.travelSign * Math.sin(r.yaw), r.travelSign * Math.cos(r.yaw));
-    if (d < Infinity) {
-      const vMax = Math.max(BORDER_CREEP, Math.sqrt(Math.max(0, d - C.radius) / BORDER_REACH) * (roll.vHill || drive.vCap));
-      if (v > vMax) v = Math.max(vMax, v - BORDER_BRAKE * dt);
-    }
-  }
+  if (hill) v = borderSpeed(world, r.x, r.z, r.travelSign * Math.sin(r.yaw), r.travelSign * Math.cos(r.yaw), v, P, dt);
   r.speed = v;
   setVelocity(r);
 
@@ -262,8 +269,20 @@ export function stepGround(r, input, world, P, dt) {
     // podłoże za strome to ściana: rider zostaje, prędkość w głąb zbocza znika
     const h = Math.hypot(ground.nx, ground.nz);
     if (h > EPS) collide(r, ground.nx / h, ground.nz / h, false, P, dt);
+    if (r.mode !== 'ground') return;
+    setVelocity(r);
+    // prędkość już nie wchodzi w zbocze, a krok dalej wciąż trafia w strome podłoże (wąska drzazga siatki terenu:
+    // jej poziomica nie biegnie wzdłuż jej boku, więc ślizg po stycznej nie ma dokąd pójść): po STEEP_STUCK
+    // sekundach rider staje jak zaklinowany między przeszkodami, zamiast wisieć w miejscu z prędkością jazdy,
+    // i odpychanie czeka na ruch gracza. Na długiej skarpie ślizg rusza po kilku krokach obracania nosa.
+    const sliding = h <= EPS || -(r.vx * ground.nx + r.vz * ground.nz) / h <= STEEP_TOL * r.speed;
+    r.steepT = sliding ? (r.steepT || 0) + dt : 0;
+    if (r.steepT > STEEP_STUCK || r.speed < drive.stopSpeed) {
+      r.speed = 0;
+      r.pushHold = true; r.pushPhase = -1;
+    }
     pivot(r, input.steer, P, dt);
-    if (r.mode === 'ground') setVelocity(r);
+    setVelocity(r);
     return;
   }
   // próg (pionowy uskok w górę ponad to, co daje nachylenie starego i nowego podłoża na drodze d) wyższy niż
@@ -272,6 +291,7 @@ export function stepGround(r, input, world, P, dt) {
   const slopeRise = d * Math.max(0, -(r.nx * mx + r.nz * mz) / r.ny, -(ground.nx * mx + ground.nz * mz) / ground.ny);
   const overLip = ground.y - r.y - slopeRise > C.stepUp + EPS;
   r.x = x1; r.z = z1; r.y = ground.y;
+  r.steepT = 0;
   r.groundY = ground.y;
   const tilted = Math.abs(ground.nx - r.nx) + Math.abs(ground.ny - r.ny) + Math.abs(ground.nz - r.nz) > EPS;
   r.nx = ground.nx; r.ny = ground.ny; r.nz = ground.nz;

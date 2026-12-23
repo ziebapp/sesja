@@ -27,6 +27,7 @@ export function createMapTravel({
   // podłoże pod punktem: świat z groundLevel (teren) pyta o najwyższe podłoże; atrapy świata — sonda jak dotąd
   const probe = (x, z) => (world.groundLevel ? world.groundLevel(x, z, g) : world.probeGround(x, PROBE.y, z, PROBE.up, PROBE.down, g));
   const groundY = (x, z) => (probe(x, z) ? g.y : NaN);
+  groundY.ny = (x, z) => (probe(x, z) ? g.ny : NaN);
   const baseY = world.hilly && world.terrainY ? (x, z) => world.terrainY(x, z) : null;
 
   function grounded(p) {

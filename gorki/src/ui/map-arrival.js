@@ -19,6 +19,7 @@ export const ARRIVE = Object.freeze({
   pointMax: 30,              // m: zasięg dla punktu wskazanego na mapie
   flatReach: 0.3,            // m: w tym promieniu podłoże ma być równe (bez krawężnika i klina obniżenia)
   flatTol: 0.01,             // m
+  minNy: 0.93,               // teren: najmniejsza składowa pionowa normalnej podłoża w samym punkcie (jak przy wstawaniu)
   maxSlope: 0.3,             // teren: największy stok miejsca, na którym rider staje po przeniesieniu
   meshTol: 0.05,             // m: teren — o tyle siatka podłoża może odejść od pola wysokości na odcinku próbki
 });
@@ -252,6 +253,9 @@ function flat(groundY, x, z, baseY = null) {
   if (baseY) {
     const sx = (groundY(x + r, z) - groundY(x - r, z)) / (2 * r), sz = (groundY(x, z + r) - groundY(x, z - r)) / (2 * r);
     if (!(Math.hypot(sx, sz) <= ARRIVE.maxSlope)) return false;
+    // … ani na wąskim pochyłym trójkącie siatki podłoża, którego sondy wokół punktu nie widzą
+    // (groundY.ny: składowa pionowa normalnej podłoża w punkcie, gdy wołający ją zna)
+    if (groundY.ny && !(groundY.ny(x, z) >= ARRIVE.minNy)) return false;
   }
   return true;
 }

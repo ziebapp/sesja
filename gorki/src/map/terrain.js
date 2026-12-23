@@ -12,7 +12,7 @@ import { Surface } from '../vehicles/params.js';
 
 // muteBelow: komórki piramidy o boku do tylu metrów nie liczą szorstkości przy wodzie (załamanie brzegu
 // zagęściłoby siatkę wzdłuż każdego cieku; linię brzegu rysuje płaska tafla wody, nie siatka terenu)
-export const MESH = { tol: 0.125, minEdge: 5, maxEdge: 96, muteBelow: 16 };
+export const MESH = { tol: 0.14, minEdge: 5, maxEdge: 96, muteBelow: 16 };
 
 const cache = new WeakMap();
 // Teren mapy (jeden na obiekt mapy).
@@ -22,25 +22,67 @@ export function terrainOf(map) {
   return t;
 }
 
-// Węzły wody: w kwadracie ±cell wokół węzła leży komórka rastra z wodą (tak samo liczy je wypiek).
-// Pole wysokości ma w nich dno (poziom wody − bed).
+// Nawierzchnie przepraw (most, kładka, płyty nad ciekiem): węzeł z taką komórką do `cell` metrów nie jest wodą.
+const PAVED = new Set([Surface.ASPHALT, Surface.SLABS, Surface.PAVERS, Surface.SETT, Surface.COBBLES, Surface.STAIRS, Surface.OSB]);
+
+// Węzły wody: w kwadracie ±cell wokół węzła leży komórka rastra z wodą i nie ma w nim nawierzchni przeprawy
+// (tak samo liczy je wypiek). Pole wysokości ma w nich dno (poziom wody − bed).
+// Zwraca maskę; maska.deck: węzły pomostów przepraw — przy wodzie, z nawierzchnią przeprawy w kwadracie
+// i z wodą po dwóch przeciwnych stronach.
 export function waterNodes(map, H) {
   const S = map.ground.surface, B = map.bounds, data = map.surfaceData, { cols, rows, cell, x0, z0 } = H;
-  const mask = new Uint8Array(cols * rows);
+  const mask = new Uint8Array(cols * rows), paved = new Uint8Array(cols * rows);
+  mask.deck = new Uint8Array(cols * rows);
   if (!data) return mask;
   for (let r = 0; r < S.rows; r++) {
     const o = r * S.cols, z = B[1] + (r + 0.5) * S.cell;
     for (let c = 0; c < S.cols; c++) {
-      if (data[o + c] !== Surface.WATER) continue;
-      const x = B[0] + (c + 0.5) * S.cell;
+      const s = data[o + c], wet = s === Surface.WATER;
+      if (!wet && !PAVED.has(s)) continue;
+      const x = B[0] + (c + 0.5) * S.cell, to = wet ? mask : paved;
       const i = Math.floor((x - x0) / cell), j = Math.floor((z - z0) / cell);
       for (let dj = 0; dj <= 1; dj++) for (let di = 0; di <= 1; di++) {
         const ii = i + di, jj = j + dj;
-        if (ii >= 0 && jj >= 0 && ii < cols && jj < rows) mask[jj * cols + ii] = 1;
+        if (ii >= 0 && jj >= 0 && ii < cols && jj < rows) to[jj * cols + ii] = 1;
       }
     }
   }
+  const deck = new Uint8Array(cols * rows);
+  for (let k = 0; k < mask.length; k++) if (mask[k] && paved[k]) { mask[k] = 0; deck[k] = 1; }
+  // przeprawa, nie nabrzeże: woda leży po dwóch przeciwnych stronach węzła (do CROSSING metrów w jednym z czterech kierunków)
+  const reach = Math.round(CROSSING / cell), DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  const wetAlong = (i, j, di, dj) => {
+    for (let q = 1; q <= reach; q++) {
+      const ii = i + di * q, jj = j + dj * q;
+      if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) return false;
+      if (mask[jj * cols + ii]) return true;
+    }
+    return false;
+  };
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (!deck[j * cols + i]) continue;
+    for (const [di, dj] of DIRS) if (wetAlong(i, j, di, dj) && wetAlong(i, j, -di, -dj)) { mask.deck[j * cols + i] = 1; break; }
+  }
   return mask;
+}
+const CROSSING = 16;
+
+// Węzły siatki wysokości wokół przepraw: węzły pomostów i ich sąsiedzi (dno tuż obok, dojazd). Siatka podłoża
+// dostaje w nich wierzchołki, więc pomost leży na swojej wysokości, a nie na trójkącie rozpiętym między dnem
+// po obu stronach. Zwraca [[x, z], …].
+export function deckPoints(H, water) {
+  if (!water || !water.deck) return [];
+  const { cols, rows, cell, x0, z0 } = H, D = water.deck, seen = new Uint8Array(cols * rows), out = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (!D[j * cols + i]) continue;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ii = i + di, jj = j + dj;
+      if (ii < 0 || jj < 0 || ii >= cols || jj >= rows || seen[jj * cols + ii]) continue;
+      seen[jj * cols + ii] = 1;
+      out.push([x0 + ii * cell, z0 + jj * cell]);
+    }
+  }
+  return out;
 }
 
 const FLAT_CUTS = [];
@@ -48,7 +90,7 @@ const FLAT_CUTS = [];
 // water: maska węzłów wody (waterNodes) albo null.
 export function createTerrain(H, cfg = MESH, water = null) {
   if (H.flat) {
-    return { flat: true, height: H, heightAt: H.heightAt, normalAt: H.normalAt, water: null, splits: () => false, cuts: () => FLAT_CUTS,
+    return { flat: true, height: H, heightAt: H.heightAt, vertexY: H.heightAt, adjust: null, normalAt: H.normalAt, water: null, splits: () => false, cuts: () => FLAT_CUTS,
       refine: (a, b, c, emit) => emit(a, b, c) };
   }
   const { cols, rows, cell, x0, z0, node } = H;
@@ -153,7 +195,65 @@ export function createTerrain(H, cfg = MESH, water = null) {
     }
   }
 
-  return { flat: false, height: H, heightAt: H.heightAt, normalAt: H.normalAt, water, splits, cuts, refine };
+  // Wysokość wierzchołka siatki podłoża: pole wysokości, chyba że wierzchołek dostał poprawkę (flattenSlivers).
+  // Tej samej funkcji używają wierzchy bloków, jezdnia i krawężniki, więc zostają spięte.
+  const adjust = new Map();
+  const vertexY = (x, z) => {
+    if (adjust.size) { const y = adjust.get(vertexKey(x, z)); if (y !== undefined) return y; }
+    return H.heightAt(x, z);
+  };
+  return { flat: false, height: H, heightAt: H.heightAt, vertexY, adjust, normalAt: H.normalAt, water, splits, cuts, refine };
+}
+
+export const vertexKey = (x, z) => `${Math.round(x * 1e4)},${Math.round(z * 1e4)}`;
+
+// Drzazgi: trójkąt podłoża prawie zdegenerowany w planie (trzy wierzchołki prawie na jednej prostej, np. wąski
+// pas chodnika z punktami podziału tylko po jednej stronie) stoi stromo jak ściana, gdy wysokości jego
+// wierzchołków nie leżą na jednej prostej — koło staje na nim jak na murze. Poprawka: wierzchołek naprzeciw
+// najdłuższego boku schodzi na ten bok, a końce boku wychodzą mu naprzeciw (najmniejszy łączny ruch); żaden
+// wierzchołek nie odchodzi od pola wysokości dalej niż SLIVER.shift. tris: [[x, z], [x, z], [x, z]] × n;
+// poprawki trafiają do T.adjust (vertexY). skip(x, z): trójkąty o takim środku zostają (woda: brzeg jest stromy
+// naprawdę). Zwraca liczbę stromych drzazg, które zostały.
+export const SLIVER = { ny: 0.72, alt: 0.75, rounds: 60, shift: 0.5 };
+export function flattenSlivers(T, tris, skip = null) {
+  if (T.flat) return 0;
+  const Y = T.adjust, yOf = (p) => T.vertexY(p[0], p[1]);
+  const move = (p, y, d) => {
+    const h = T.heightAt(p[0], p[1]);
+    Y.set(vertexKey(p[0], p[1]), Math.min(h + SLIVER.shift, Math.max(h - SLIVER.shift, y + d)));
+  };
+  // kandydaci: trójkąty wąskie w planie (wysokość nad najdłuższym bokiem < alt); reszta nigdy nie jest drzazgą
+  const thin = [];
+  for (const t of tris) {
+    const P = [t[0], t[1], t[2]];
+    const area2 = Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]));
+    if (!(area2 > 1e-9)) continue;
+    let b = 0, L2 = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = P[(k + 1) % 3], c = P[(k + 2) % 3], d2 = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2;
+      if (d2 > L2) { L2 = d2; b = k; }
+    }
+    if (area2 / Math.sqrt(L2) >= SLIVER.alt) continue;
+    if (skip && skip((P[0][0] + P[1][0] + P[2][0]) / 3, (P[0][1] + P[1][1] + P[2][1]) / 3)) continue;
+    const A = P[(b + 1) % 3], B = P[b], C = P[(b + 2) % 3];
+    const f = Math.min(1, Math.max(0, ((B[0] - A[0]) * (C[0] - A[0]) + (B[1] - A[1]) * (C[1] - A[1])) / L2));
+    thin.push({ A, B, C, f, area2 });
+  }
+  let left = 0;
+  for (let round = 0; round < SLIVER.rounds; round++) {
+    left = 0;
+    for (const { A, B, C, f, area2 } of thin) {
+      const ya = yOf(A), yb = yOf(B), yc = yOf(C);
+      const ux = B[0] - A[0], uz = B[1] - A[1], vx = C[0] - A[0], vz = C[1] - A[1], uy = yb - ya, vy = yc - ya;
+      const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
+      if (area2 / Math.sqrt(nx * nx + nz * nz + area2 * area2) >= SLIVER.ny) continue;
+      left++;
+      const dev = yb - (ya + (yc - ya) * f), k = dev / (1 + (1 - f) * (1 - f) + f * f);
+      move(B, yb, -k); move(A, ya, k * (1 - f)); move(C, yc, k * f);
+    }
+    if (!left) break;
+  }
+  return left;
 }
 
 // Indeks trójkątów podłoża w siatce 2D: wysokość najwyższej powierzchni pod punktem (wierzch bloku

@@ -3,7 +3,7 @@
 // wspólne dla mapy latarnie i ławki (obiekty ruchome, InstancedMesh).
 import * as THREE from 'three';
 import { collisionShapesFor, kerbObjects, kerbTopLine, ringCumLen, MOVABLE } from './furniture.js';
-import { terrainOf, createSurfaceIndex } from './terrain.js';
+import { terrainOf, createSurfaceIndex, deckPoints, flattenSlivers } from './terrain.js';
 import { drapeObject, buildingBase } from './drape.js';
 import { improveTriangulation } from './tri-mesh.js';
 import { zoneVisibility, distToRect, pointInPoly } from './zones.js';
@@ -505,7 +505,9 @@ function ringAround(ring, d, step) {
 // Teren: punkty wewnętrzne siatki podłoża — siatka trójkątna o boku `step`, nie bliżej niż `clear` od krawężnika,
 // i punkty `extra` (przy ścianach budynków charakterystycznych), też nie bliżej niż `clear` od krawężnika:
 // punkt tuż przy krawężniku dałby wąski trójkąt o innej wysokości niż krawędź bloku.
-function steinerPoints(map, step, clear, extra = []) {
+// `tight` (węzły przy pomostach przepraw) trzymają tylko odstęp GRID.deckClear.
+function steinerPoints(map, step, clear, extra = [], tight = []) {
+  const clearAll = clear;
   const cell = 8, grid = new Map(), segs = [];
   const key = (i, j) => (i + 32768) * 65536 + (j + 32768);
   for (const k of map.ground.kerbs) {
@@ -522,7 +524,7 @@ function steinerPoints(map, step, clear, extra = []) {
       }
     }
   }
-  const nearKerb = (x, z) => {
+  const nearKerb = (x, z, clear = clearAll) => {
     const list = grid.get(key(Math.floor(x / cell), Math.floor(z / cell)));
     if (!list) return false;
     for (const id of list) {
@@ -538,6 +540,10 @@ function steinerPoints(map, step, clear, extra = []) {
   }
   // punkty dodatkowe mają pierwszeństwo: punkt siatki bliżej niż `clear` od nich odpada
   const keep = extra.filter(([x, z]) => !nearKerb(x, z));
+  if (tight.length) {
+    const have = new Set(keep.map(([x, z]) => `${x},${z}`));
+    for (const q of tight) if (!have.has(`${q[0]},${q[1]}`) && !nearKerb(q[0], q[1], GRID.deckClear)) keep.push(q);
+  }
   if (keep.length) {
     const eg = new Map(), ek = (x, z) => `${Math.floor(x / clear)},${Math.floor(z / clear)}`;
     for (const q of keep) { const k = ek(q[0], q[1]); if (!eg.has(k)) eg.set(k, []); eg.get(k).push(q); }
@@ -605,7 +611,7 @@ function makeSplitter(map, zoneOf, regions) {
 const WATER_ATTR = [5, 0, 0, 0, 1, 0];
 const WATER = { reach: 8, under: 0.02 };   // tafla: ile oczek poza wodę sięga i ile nad podłożem musi leżeć
 const SINK = { wedge: 0.005 };   // m: stopa klina obniżenia tuż pod jezdnią
-const GRID = { step: 16, clear: 3, wall: 1.5, wallStep: 5, water: 10, ditch: 6 };   // m: punkty wewnętrzne siatki terenu i ich odstęp od krawężnika
+const GRID = { step: 16, clear: 3, wall: 1.5, wallStep: 5, water: 10, ditch: 6, deckClear: 0.4 };   // m: punkty wewnętrzne siatki terenu i ich odstęp od krawężnika
 const ROAD_MARGIN = 4;           // m: prostokąt jezdni terenu wystaje tyle poza mapę (bloki nie dotykają jego brzegu)
 
 const ringArea2 = (r) => { let a = 0; for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a; };
@@ -655,20 +661,32 @@ function buildGround(map, T, zoneOf, grounds, col, split, surf) {
     col.tri(a, b, c, UP, colGround);
     surf.add(a, b, c, layer);
   };
-  const lift = (p, dy) => [p[0], T.heightAt(p[0], p[1]) + dy, p[1]];
-  // trójkąt płaski [x, z] × 3 → zagęszczony, na wysokości terenu + dy
-  const draped = (a, b, c, dy, attr, layer) => T.refine(a, b, c, (p, q, r) => {
-    const A = lift(p, dy), B = lift(q, dy), C = lift(r, dy);
-    const id = zoneIn(A);
-    if (id && zoneIn(B) === id && zoneIn(C) === id) { piece(id, A, B, C, attr, layer); return; }
-    for (const [zid, poly] of split([A, B, C])) for (let i = 1; i + 1 < poly.length; i++) piece(zid, poly[0], poly[i], poly[i + 1], attr, layer);
-  });
+  // raster wody (dno, brzeg): tam strome trójkąty to prawdziwy brzeg, nie drzazgi
+  const SR = g.surface, wetAt = (x, z) => {
+    const c = Math.floor((x - map.bounds[0]) / SR.cell), r = Math.floor((z - map.bounds[1]) / SR.cell);
+    return c < 0 || r < 0 || c >= SR.cols || r >= SR.rows || map.surfaceData[r * SR.cols + c] === Surface.WATER;
+  };
+  const lift = (p, dy) => [p[0], T.vertexY(p[0], p[1]) + dy, p[1]];
+  // trójkąt płaski [x, z] × 3 → zagęszczony; trójkąty czekają w `plan`, aż drzazgi dostaną poprawki wysokości
+  const plan = [];
+  const draped = (a, b, c, dy, attr, layer) => T.refine(a, b, c, (p, q, r) => plan.push([p, q, r, dy, attr, layer]));
+  // … i na wysokości terenu + dy trafiają do stref, kolizji i indeksu
+  const drape = () => {
+    T.adjust.clear();
+    flattenSlivers(T, plan, wetAt);
+    for (const [p, q, r, dy, attr, layer] of plan) {
+      const A = lift(p, dy), B = lift(q, dy), C = lift(r, dy);
+      const id = zoneIn(A);
+      if (id && zoneIn(B) === id && zoneIn(C) === id) { piece(id, A, B, C, attr, layer); continue; }
+      for (const [zid, poly] of split([A, B, C])) for (let i = 1; i + 1 < poly.length; i++) piece(zid, poly[0], poly[i], poly[i + 1], attr, layer);
+    }
+  };
 
   const gRoad = [0, 0, 0];
   // budynek charakterystyczny stoi na padzie: wierzchołki siatki przy jego ścianach trzymają poziom pada na
   // obrysie (bez nich trójkąt sięgający daleko poza pad pochyliłby podłoże pod ścianą)
   const walls = hilly ? map.buildings.filter((b) => b.lm).flatMap((b) => ringAround(b.outer, GRID.wall, GRID.wallStep)) : [];
-  const steiner = hilly ? steinerPoints(map, GRID.step, GRID.clear, [...walls, ...waterPoints(T)]) : null;
+  const steiner = hilly ? steinerPoints(map, GRID.step, GRID.clear, [...walls, ...waterPoints(T)], deckPoints(T.height, T.water)) : null;
   if (hilly) {
     for (const rp of roadPolygons(map, kerbById)) for (const t of triangulateFine(rp.outer, rp.holes, steiner)) draped(t[0], t[1], t[2], 0, gRoad, 0);
   } else {
@@ -693,6 +711,7 @@ function buildGround(map, T, zoneOf, grounds, col, split, surf) {
     if (hilly) for (const t of triangulateFine(outer, holes, steiner)) draped(t[0], t[1], t[2], kerbH, attr, 1);
     else for (const t of triangulate(outer, holes)) textured(t.map(([x, z]) => [x, kerbH, z]), attr);
   }
+  if (hilly) drape();
   const roadY = (x, z) => { const y = surf ? surf.yAt(x, z, true) : NaN; return Number.isFinite(y) ? y : T.heightAt(x, z); };
 
   // lica krawężników (odcinki poza obniżeniami), skierowane do jezdni (lewa strona kierunku obiegu);

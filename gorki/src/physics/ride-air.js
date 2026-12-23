@@ -1,7 +1,7 @@
 // Wybicie, lot, lądowanie i gleba. Wszystkie liczby strojenia pochodzą z P (src/vehicles/params.js).
 import { G } from '../vehicles/params.js';
 import { enterAir, setMode, startBail } from './ride.js';
-import { probeUp, classifyContact } from './ride-ground.js';
+import { probeUp, classifyContact, borderSpeed } from './ride-ground.js';
 import { chooseStandPoint } from './standup.js';
 import { startSlide } from './ride-slide.js';
 
@@ -155,6 +155,15 @@ export function stepAir(r, input, world, P, dt) {
   const yPrev = r.y, xPrev = r.x, zPrev = r.z;
   const yNew = yPrev + r.vy * dt - 0.5 * G * dt * dt;
   const vyNew = r.vy - G * dt;
+
+  // granica mapy: lot w jej stronę zwalnia tak samo jak jazda (ride-ground.js)
+  if (P.hill) {
+    const vh = Math.hypot(r.vx, r.vz);
+    if (vh > EPS) {
+      const k = borderSpeed(world, r.x, r.z, r.vx / vh, r.vz / vh, vh, P, dt) / vh;
+      if (k < 1) { r.vx *= k; r.vz *= k; }
+    }
+  }
 
   const wantsGrind = input.held.grind || input.grindBufT <= P.grind.buffer + EPS;
   let bailed = false, clipped = false, clipX = 0, clipZ = 0;

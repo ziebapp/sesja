@@ -22,6 +22,7 @@ export function createRider(P, { x = 0, y = 0, z = 0, yaw = 0, speed = 0, stance
     pushHold: false,           // po powrocie bezpieczeństwa i po zatrzymaniu na przeszkodzie samo odpychanie czeka na ruch gracza
     wallAlignT: 0,             // > 0: nos po uderzeniu w przeszkodę jeszcze obraca się do stycznej
     contactT: 0, contactNx: 0, contactNz: 0,   // > 0: pamięć ostatniego styku z przeszkodą (normalna), by ten sam styk nie liczył się jako nowe uderzenie
+    steepT: 0,                 // > 0: od tylu sekund ślizg wzdłuż stromego podłoża stoi w miejscu (ride-ground.js)
     stumbleT: 0,               // > 0: potknięcie po uderzeniu w przeszkodę bez gleby (dla animacji), maleje do 0
     landYaw: 0, landYaw0: 0, landYawT: 0,     // rysowane odchylenie deski po lądowaniu pod kątem: zanika w landing.alignT
     slideHeading: 0, slideTurn: 1,            // powerslide: kierunek jazdy i znak obrotu deski
