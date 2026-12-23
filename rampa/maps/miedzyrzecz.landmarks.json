@@ -1,0 +1,57 @@
+{
+  "note": "Budynki charakterystyczne: Rynek, drugi kościół, wieże ciśnień (rzut Stadionu w metrach mapy). Współrzędne w metrach gry (x wschód, z południe). Wysokości z pomiarów lotniczych (dane-budynki/landmarki.json): okap, kalenica, trzon i szczyt wieży nad terenem.",
+  "buildings": {
+    "w262362578": {"type":"townhall","name":"Ratusz","eave":11.3,"ridge":17,"hip":1,"front":[-0.25,0.97],"tower":{"c":[124.5,-9.6],"size":[6,6.4],"shaft":21.9,"top":34.2},"door":{"sill":1.02,"w":2.3,"h":3.7}},
+    "w194525992": {"type":"church","name":"Kościół św. Wojciecha","eave":16.3,"ridge":24.2,"front":[0,1],"tower":{"c":[146,-53.7],"size":[9.5,9.5],"shaft":32.2,"top":49,"style":"campanile"}},
+    "w170760482": {"type":"church","name":"Kościół św. Jana Chrzciciela","brick":1,"eave":12.1,"ridge":26.7,"front":[-1,0],"tower":{"c":[208,198.3],"size":[8.9,8.9],"shaft":30.8,"top":38.4}},
+    "w1118106556": {"type":"watertower","style":"old","name":"Wieża ciśnień z 1916 r. (ul. Staszica)","eave":30,"ridge":47,"head":12.5},
+    "w1118106555": {"type":"watertower","style":"ufo","name":"Wieża ciśnień „UFO” (przy ul. Sportowej)","eave":30,"ridge":48,"head":16,"footprint":{"c":[761,-13.5],"r":3.4,"n":8},"shadow":[[3.4,35],[1.2,46]]},
+    "w372316651": {"type":"watertower","name":"Kolejowa wieża ciśnień z 1913 r.","eave":10.5,"ridge":16.6,"segs":8}
+  },
+  "frontage": {"c":[122,-12],"r":80,"pitchDeg":42,"maxRise":4.6,"minEave":7.2,"minHalf":2.5},
+  "lamps": {"c":[122,-12],"r":50,"h":4.6,"extra":[[108.04,-2.01],[134.9,4.96],[140.18,-15.39],[113.32,-22.36]],"flagpoles":[{"p":[111.83,-14.57],"h":9},{"p":[110.53,-9.54],"h":9}]},
+  "extras": {
+    "note": "Dodatki do budynków charakterystycznych (tools/bake-map/landmarks-extras.mjs): budynek bramny zamku z przejazdem, schody z podjazdem przed ratuszem, ławki z oparciem nad rzeką i w parku przy Rynku, murki z kamienia polnego, stadion.",
+    "gatehouses": [
+      {"id":"lm:brama","name":"Budynek bramny zamku","o":[-83.04,-10.35],"to":[-86.78,7.12],"wid":6.58,"pass":[7.2,10.6],"passH":2.8,"eave":3.2,"ridge":7.9}
+    ],
+    "objects": [
+      {"id":"lm:ratusz:schody","cls":"stairs","p":[121.42,1.68],"rot":-0.25,"n":6,"w":4.4,"podium":1.6,"handrail":true,"cheeks":true,"mat":1},
+      {"id":"lm:ratusz:podjazd","cls":"ramp","p":[116.88,-0.33],"rot":1.32,"len":5.4,"w":1.6,"h":0.9,"side":-1,"wall":0.35,"mat":1},
+      {"id":"lm:bench:rzeka:0","cls":"bench","p":[239.87,-162.28],"rot":-1.76,"backrest":true},
+      {"id":"lm:bench:rzeka:1","cls":"bench","p":[205.54,-168.86],"rot":-1.78,"backrest":true},
+      {"id":"lm:bench:rzeka:2","cls":"bench","p":[162.59,-180.55],"rot":-1.96,"backrest":true},
+      {"id":"lm:bench:rzeka:3","cls":"bench","p":[120.98,-197.68],"rot":-1.96,"backrest":true},
+      {"id":"lm:bench:rzeka:4","cls":"bench","p":[78.63,-213.43],"rot":-1.82,"backrest":true},
+      {"id":"lm:bench:park:0","cls":"bench","p":[180.24,4.3],"rot":1.38,"backrest":true},
+      {"id":"lm:bench:park:1","cls":"bench","p":[204.86,9.42],"rot":1.38,"backrest":true},
+      {"id":"lm:bench:park:2","cls":"bench","p":[166.62,6.73],"rot":-2.94,"backrest":true},
+      {"id":"lm:bench:park:3","cls":"bench","p":[194.42,20.16],"rot":-1.78,"backrest":true},
+      {"id":"lm:bench:park:4","cls":"bench","p":[217.98,25.46],"rot":2.41,"backrest":true},
+      {"id":"lm:stadion:trybuna:0","cls":"terrace","p":[542.67,-105.3],"rot":-2.39,"len":10.36,"n":3,"rise":0.4,"tread":0.8,"seats":true,"fence":1.5,"color":0},
+      {"id":"lm:stadion:trybuna:1","cls":"terrace","p":[536.56,-113.66],"rot":-2.63,"len":10.34,"n":3,"rise":0.4,"tread":0.8,"seats":true,"fence":1.5,"color":1},
+      {"id":"lm:stadion:trybuna:2","cls":"terrace","p":[532.51,-123.2],"rot":-2.85,"len":10.37,"n":3,"rise":0.4,"tread":0.8,"seats":true,"fence":1.5,"color":0},
+      {"id":"lm:stadion:trybuna:3","cls":"terrace","p":[530.95,-133.43],"rot":-3.13,"len":10.36,"n":3,"rise":0.4,"tread":0.8,"seats":true,"fence":1.5,"color":1},
+      {"id":"lm:stadion:trybuna:4","cls":"terrace","p":[531.92,-143.76],"rot":2.94,"len":10.36,"n":3,"rise":0.4,"tread":0.8,"seats":true,"fence":1.5,"color":0}
+    ],
+    "looks": {"fieldstone":["osm:ledge:w1237115505:0","osm:ledge:w1237115505:1","osm:ledge:w1237115505:2","osm:ledge:w1237115505:3","gen:ledge:155_-37","gen:ledge:149.5_20.5","gen:ledge:149.5_39.5"]},
+    "clear": [
+      {"c":[541.5,-104.21],"r":6.5},
+      {"c":[535.17,-112.87],"r":6.5},
+      {"c":[530.97,-122.75],"r":6.5},
+      {"c":[529.35,-133.41],"r":6.5},
+      {"c":[530.35,-144.08],"r":6.5}
+    ],
+    "trees": [
+      {"p":[-97.5,-19],"h":16,"crownR":6.2},
+      {"p":[-82.5,-19.5],"h":15,"crownR":5.6},
+      {"p":[-95,16.5],"h":17,"crownR":6.5},
+      {"p":[537.27,-92.32],"h":21,"crownR":2.3},
+      {"p":[526.58,-104.88],"h":22.5,"crownR":2.3},
+      {"p":[519.89,-119.91],"h":24,"crownR":2.3},
+      {"p":[517.76,-136.26],"h":21,"crownR":2.3},
+      {"p":[520.7,-152.51],"h":22.5,"crownR":2.3}
+    ],
+    "stadium": {"name":"Stadion Miejski im. dr. Adama Szantruczka","track":[537.64,-151.96,575.17,-230.56,577.69,-234.38,579.67,-236.92,582.08,-239.39,585.05,-242.12,588.11,-244.31,591.55,-246.35,595.62,-248.15,599.09,-249.27,602.5,-250.14,605.7,-250.65,609.29,-250.84,612.66,-250.75,616.15,-250.38,619.57,-249.74,622.67,-248.87,626.05,-247.67,629.41,-245.98,632.72,-243.92,635.6,-241.86,638.01,-239.63,639.87,-237.64,641.54,-235.7,643.09,-233.58,644.64,-231.19,645.91,-228.95,647.04,-226.48,648,-224.1,648.82,-221.35,649.86,-216.48,650.3,-211.09,649.97,-205.84,648.97,-200.6,647.41,-195.85,608.7,-114.39,605.61,-109.91,602.63,-106.47,598.98,-103.13,593.97,-99.66,589.64,-97.58,584.47,-95.72,579.22,-94.64,572.81,-94.27,566.61,-94.99,558.43,-97.59,553.06,-100.29,548.46,-103.76,543.07,-109.03,538.48,-115.66,535.67,-122.48,534.05,-129.26,533.74,-135.58,534.56,-142.97,536.04,-147.96,537.64,-151.96],"lanes":4,"pitch":[539.54,-141.46,600.9,-112.33,644.55,-203.77,583.17,-232.9],"end":-1,"dSide":-1,"court":{"c":[648.00,-128.00],"rot":2.6958,"w":20,"l":40}}
+  }
+}
