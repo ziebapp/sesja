@@ -161,7 +161,7 @@ export function createMenu(root, { settings, onChange = () => {}, getBest = () =
   choice('Pasek balansu', 'balanceBar', BALANCE_BARS, BALANCE_BAR_TEXT);
   choice('Czułość skrętu', 'steerSens', STEER_SENS_LEVELS, STEER_SENS_TEXT);
   choice('Automatyczne grindy', 'autoGrind', [true, false], ON_OFF);
-  choice('Auto-pompowanie na rampie', 'autoPump', [true, false], ON_OFF);   // [rampy]
+  choice('Auto-pompowanie (rampa jedzie sama)', 'autoPump', [true, false], ON_OFF);   // [rampy]
   choice('Ujęcia po triku', 'shots', SHOT_MODES, SHOT_MODE_TEXT);   // [ujęcia]
   const back = action('Wróć do gry', () => api.close());
 

@@ -155,6 +155,11 @@ export function effectiveCamMode(mode, quality, lensSupported = true) {
   return m;
 }
 
+// [rampy] Na rampie kamera stoi z boku, nieruchomo co do kierunku (nie obraca się, gdy rider wraca tyłem), i odsuwa się
+// back razy dalej (wysokość rośnie tak samo, więc stopy zostają na swojej wysokości ekranu): widać obie ściany, a drążek
+// działa w układzie ekranu (physics/ride-ramp.js, stickOnRamp). Dojście do tej odległości wygładzone przez tau.
+export const RAMP_VIEW = { back: 1.5, tau: 0.6 };
+
 const TAU2 = Math.PI * 2;
 const wrap = (a) => a - TAU2 * Math.floor((a + Math.PI) / TAU2);
 
@@ -171,6 +176,8 @@ export function createFollowCam() {
     craneRaw: 0,      // m, ostatnio znaleziona wysokość, z której deskę ledwo widać (start następnego szukania)
     craneAhead: 0,    // to samo dla miejsca, w którym rider będzie za chwilę
     side: 0,          // m, odsunięcie w bok od ściany (+ w prawo)
+    rampK: 1,         // [rampy] mnożnik odległości i wysokości toru na rampie (RAMP_VIEW)
+    pipe: null,       // [rampy] rampa, na której kamera ostatnio widziała ridera
     // head, feet: wysokość ekranu (0..1) głowy i stóp ridera; scale: połowy wysokości ekranu na 1 m przy riderze
     view: { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0, fov: CAM.fov, lens: 0, lensSoft: false, head: 0.3, feet: 0.7, scale: 0.3 },
   };
@@ -232,7 +239,16 @@ export function stepFollowCam(cam, rider, world, dt, aspect, at = rider, mode = 
   if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) return v;
 
   const M = CAM_MODES[mode] || CAM;
-  const { back, up, lookUp, feet } = camGeometry(mode, aspect, cam.feetMax);
+  const G0 = camGeometry(mode, aspect, cam.feetMax), feet = G0.feet;
+  const wantK = rider.ramp && rider.ramp.pipe ? RAMP_VIEW.back : 1;
+  // [rampy] rider postawiony na rampie (mapa, znacznik, powrót): stoi, więc kamera od razu staje z boku — bez sekundy
+  // obrotu zza pleców, w której drążek (liczony już w układzie widoku z boku) nie zgadzał się z ekranem
+  const pipeNow = (rider.ramp && rider.ramp.pipe) || null;
+  const snap = !!pipeNow && pipeNow !== cam.pipe && !(rider.speed > 0.3);
+  cam.pipe = pipeNow;
+  cam.rampK = cam.init && !snap ? cam.rampK + (wantK - cam.rampK) * (1 - Math.exp(-Math.max(0, dt) / RAMP_VIEW.tau)) : wantK;
+  if (Math.abs(cam.rampK - wantK) < 1e-4) cam.rampK = wantK;
+  const back = G0.back * cam.rampK, up = G0.up * cam.rampK, lookUp = G0.lookUp * cam.rampK;
   if (cam.mode !== mode) {
     // zmiana trybu: dystans w proporcji do nowego toru, bez dojeżdżania przez pół sekundy
     if (cam.init && cam.mode) cam.dist = cam.dist / (cam.back || back) * back;
@@ -244,7 +260,7 @@ export function stepFollowCam(cam, rider, world, dt, aspect, at = rider, mode = 
   const step = Math.max(0, dt);
   const k = cam.init ? 1 - Math.exp(-step / M.tau) : 1;
   const ease = (tau) => (cam.init ? 1 - Math.exp(-step / tau) : 1);
-  cam.heading = wrap(cam.heading + wrap(want - cam.heading) * k);
+  cam.heading = wrap(cam.heading + wrap(want - cam.heading) * (snap ? 1 : k));
 
   // promień od celu do pożądanej pozycji kamery
   const sx = Math.sin(cam.heading), sz = Math.cos(cam.heading);

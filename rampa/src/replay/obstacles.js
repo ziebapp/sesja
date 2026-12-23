@@ -20,6 +20,7 @@ export function footprint(o) {
     }
     case 'bank': { const run = o.h / Math.tan((o.deg || 20) * Math.PI / 180); return { hx: o.w / 2, z0: -run / 2, z1: run / 2, h: o.h }; }
     case 'picnic': return { hx: 0.95, z0: -0.9, z1: 0.9, h: 0.7 };
+    case 'bench90': return { hx: 0.3, z0: -(o.len ?? 6) / 2, z1: (o.len ?? 6) / 2, h: 0.8 };
     default: {
       // rampy (miniramp, quarter, funbox, kicker): obrys z zapasem, dokładny kształt nie jest tu potrzebny
       const w = o.w ?? 3, l = (o.len ?? 0) + (o.flat ?? 0) + 2 * (o.deck ?? 0) + (o.top ?? 0) + 2 * (o.h ?? 1) * 1.6;

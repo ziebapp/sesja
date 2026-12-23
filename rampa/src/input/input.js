@@ -34,6 +34,7 @@ export function resetRaw(raw) {
 export function createInput() {
   return {
     steer: 0, lean: 0, push: 0, brake: 0, spin: 0,   // spin: obrót w locie z osobnych przycisków (−1..1)
+    camYaw: NaN,      // [rampy] kierunek patrzenia kamery (rad); na rampie drążek jest liczony w układzie ekranu. NaN: domyślny bok
     steerRaw: null,   // wychylenie skrętu bez martwej strefy (−1..1) dla kształtowania skrętu w fizyce; null: fizyka bierze steer
     held: flags(HELD), pressed: flags(DOWN), released: flags(HELD), carryPressed: false,
     flipDir: 'C', grabDir: 'C', grindDir: 'C',

@@ -26,7 +26,7 @@ import { GLSL_STADIUM, STADIUM, stadiumGround, stadiumGoals, drawTerrace } from 
 import { drawFieldstoneLedge } from './object-looks.js';
 import { benchBackQuads, benchTexturePixels } from './bench-look.js';
 import { TERRACE } from './furniture.js';
-import { drawPipe, drawTennisWall } from './ramp-look.js';   // [rampy] stara rampa stadionu i ścianka tenisowa
+import { drawPipe, drawTennisWall, drawBench90 } from './ramp-look.js';   // [rampy] stara rampa stadionu, ścianka tenisowa, ławka z lat 90.
 
 const EPS = 1e-9;
 const DROP = { run: 0.6 };                    // klin obniżenia 1:5 wsunięty w jezdnię
@@ -1409,6 +1409,7 @@ export function buildMapMeshes(map) {
     else if (obj.cls === 'ledge' && obj.look === 'fieldstone') drawFieldstoneLedge(obj, details[zoneOf(...obj.p)], collisionShapesFor(obj));
     else if (obj.cls === 'miniramp' && obj.r > 0) drawPipe(obj, details[zoneOf(...obj.p)]);            // [rampy]
     else if (obj.look === 'tenniswall') drawTennisWall(obj, details[zoneOf(...obj.p)]);                 // [rampy]
+    else if (obj.cls === 'bench90') drawBench90(obj, details[zoneOf(...obj.p)]);                        // [rampy]
     else drawObject(obj, groups[zoneOf(...obj.p)]);
     collideObject(obj, col);
   }

@@ -3,6 +3,7 @@ import { buildMapMeshes } from './map/build.js';
 import { loadTextures, setTextureQuality } from './scene/textures.js';
 import { createWorld } from './map/world.js';
 import { setTiltPipes } from './rider/ramp-tilt.js';   // [rampy]
+import { createRampHint } from './ui/ramp-hint.js';    // [rampy]
 import { createScene } from './scene/scene.js';
 import { createFollowCam, stepFollowCam, effectiveCamMode, portraitFeetLimit } from './scene/camera.js';
 import { createRider } from './physics/ride.js';
@@ -347,6 +348,7 @@ async function start() {
 
   // yaw w prev to rysowany kierunek deski: z odchyleniem po lądowaniu pod kątem (rider.landYaw), które zanika
   // w landing.alignT — model interpoluje wtedy płynnie także w kroku przyziemienia
+  const rampHint = createRampHint(storage, text => hud.showMessage(text, 6000));   // [rampy] pierwsze trzy wjazdy na rampę
   const prev = { x: rider.x, y: rider.y, z: rider.z, yaw: rider.yaw };
   const syncPrev = () => { prev.x = rider.x; prev.y = rider.y; prev.z = rider.z; prev.yaw = rider.yaw + rider.landYaw; };
   const emit = (events) => { for (const e of events) bus.emit(e.type, e); };
@@ -383,7 +385,9 @@ async function start() {
     const sign = stanceOf(settings);
     if (rider.stanceSign !== sign && rider.mode === 'ground') rider.stanceSign = sign;
     // fizyka albo niesienie ławki, triki, kombo; znacznik i powrót pominięte podczas niesienia
+    input.camYaw = cam.init ? cam.heading : NaN;   // [rampy] na rampie drążek działa w układzie ekranu (kamera z boku)
     const res = stepPlay(play, input, world, P, CARRY, dt);
+    rampHint.update(!!rider.ramp);
     emit(rider.events); emit(tricks.events); emit(combo.events); emit(carry.events);
     // powrót bezpieczeństwa (jedyne jego zdarzenie to bail z tą przyczyną) teleportuje ridera
     if (rider.events.some(e => e.type === 'bail' && RESPAWN_CAUSES.has(e.cause))) syncPrev();

@@ -129,7 +129,7 @@ export function createHud(root, bus, { balanceBar = 'small' } = {}) {
       show(best, text ? `${BEST_TEXT}: ${text}` : BEST_TEXT, BEST_HOLD);
     },
     showMarker(set) { marker.classList.toggle('on', !!set); },
-    showMessage(text) { show(message, text, MESSAGE_HOLD); },
+    showMessage(text, ms = MESSAGE_HOLD) { show(message, text, ms); },   // ms: dłuższy komunikat (podpowiedź rampy)
     // stała podpowiedź (np. „E: przenieś ławkę”); null chowa
     showHint(text) {
       const on = typeof text === 'string' && text.length > 0;

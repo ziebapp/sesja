@@ -3,12 +3,18 @@
 // step() w ride.js woła stepRamp() przed zwykłymi trybami: gdy rider jest na rampie, cały krok liczy ten plik,
 // a tryb ridera zostaje jednym ze znanych reszcie gry (ground / air / grind / bail), więc poza, dźwięk, sieć
 // i ujęcia działają bez zmian. Stan rampy siedzi w rider.ramp. Liczby strojenia: vehicles/params-ramp.js.
+// Sterowanie na rampie jest w układzie EKRANU (kamera stoi z boku): drążek lewo / prawo to lewa / prawa ściana,
+// góra / dół to w poprzek rampy; rider rozpędza się sam w stronę, w którą jedzie (auto-pompowanie = napęd do
+// energii docelowej), a air jest tylko ze skoku puszczonego przy copingu. Drążek nigdy nie hamuje (hamuje przycisk):
+// w stronę jazdy dokłada, przeciw jeździe nic nie robi, a wolno na dnie zawraca ridera do trzymanej ściany.
+// Wychylenie trzymane od wcześniej nie przechodzi w inny ruch: drążek w poprzek trzymany od wjazdu na rampę liczy się
+// dopiero po powrocie do środka (auLock), a drążek trzymany od najazdu nie obraca w locie (spinArmed).
 import { G, Surface } from '../vehicles/params.js';
 import { rampParams } from '../vehicles/params-ramp.js';
 import { enterAir, setMode, startBail } from './ride.js';
 import { pop } from './ride-air.js';
 import { grindVariant } from './ride-grind.js';
-import { steerOmegaLimit, stepLean } from './steer.js';
+import { stepLean } from './steer.js';
 import { profile, heightAt, surfacePoint, locate, sFromPY, topAt, pipeAt } from './ramp-shape.js';
 
 const EPS = 1e-9;
@@ -26,16 +32,16 @@ const MODE_OF = { ride: 'ground', air: 'air', free: 'air', grind: 'grind', stall
 
 // Co robi rider, który dojechał do copingu. Czysta funkcja, L = rampParams(P).
 //   a: { speed — prędkość na copingu (m/s), angle — kąt najazdu od prostopadłej do rury (rad, 0..π/2),
-//        popped — skok puszczony w strefie wybicia, dir — drążek trzymany w przód (w górę ściany),
-//        grind — przycisk Grind (trzymany albo w buforze), stickX / stickY — drążek (−1..1) }
+//        popped — skok puszczony w strefie wybicia,
+//        grind — przycisk Grind (trzymany albo w buforze),
+//        stickY — drążek w stronę podestu (+) albo od niego (−), stickX — drążek w poprzek rampy (−1..1) }
 // Zwraca { kind: 'air' | 'grind' | 'stall', slot } — slot stalla: 'low' | 'mid' | 'high' | 'U' | 'D' | 'side'.
-// Reguła właściciela: z Grindem albo bez wybicia i bez kierunku rider nigdy nie wylatuje — pod kątem jedzie grindem
-// po rurze, prostopadle robi stall (rock to fakie, axle stall, disaster; rower: stalle na pegach). Air tylko
-// na życzenie: wybicie na copingu albo drążek w przód przy wjeździe na wprost. Pod kątem sam drążek w przód
-// nie wystarcza (lot pod kątem wynosi ridera bokiem z rampy) — tam air daje tylko wybicie.
+// Reguła właściciela: z Grindem albo bez wybicia rider nigdy nie wylatuje — pod kątem jedzie grindem po rurze,
+// prostopadle robi stall (rock to fakie, axle stall, disaster; rower: stalle na pegach). Air tylko z wybicia
+// (skok puszczony przy copingu); drążek nie jest prośbą o air w żadnym kierunku.
 export function lipDecision(L, a) {
   const angled = a.angle >= L.grindAngle - EPS && a.speed * Math.sin(a.angle) >= L.grindMinSpeed - EPS;
-  const wantsAir = !a.grind && (a.popped || (a.dir && !angled));
+  const wantsAir = !a.grind && !!a.popped;
   if (wantsAir) return { kind: 'air', slot: null };
   if (angled) return { kind: 'grind', slot: null };
   let slot;
@@ -66,7 +72,8 @@ export function pumpSpeed(L, v, dc, k) {
 
 function newState(pipe, st) {
   return { pipe, st, s: 0, u: 0, vs: 0, vu: 0, hdg: 0, c: 0, popT: 0, kick: 0, kickDir: 0,
-    side: 1, h: 0, vh: 0, slot: null, t: 0, deckT: 0, armed: false, skew: 0, dir: 1, wx: 0, wy: 0, wz: 0 };
+    side: 1, h: 0, vh: 0, slot: null, t: 0, deckT: 0, armed: false, skew: 0, dir: 1, wx: 0, wy: 0, wz: 0,
+    charge: 0, alignT: 0, exitT: 0, lipV: 0, waitT: 0, auLock: false, spinArmed: true };
 }
 
 const hdgOfYaw = (pipe, yaw) => wrap(yaw - pipe.rot);
@@ -105,27 +112,64 @@ function capture(r, pipes, L) {
   if (r.mode === 'air') {
     if (h < top - L.captureY) return null;
     const st = newState(pipe, 'free');
+    st.auLock = true;
     mark(r, st);
     return st;
   }
   if (Math.abs(h - top) > L.captureY) return null;
   const st = newState(pipe, 'ride');
+  st.auLock = true;                 // drążek w poprzek trzymany od wjazdu (odpychanie na ulicy) nie prowadzi, póki nie wróci do środka
   st.s = sFromPY(pipe, l.p, h); st.u = l.u;
   const vd = r.vx * pipe.dirX + r.vz * pipe.dirZ;
   st.vu = r.vx * pipe.latX + r.vz * pipe.latZ;
   st.vs = sgn(vd) * Math.sqrt(Math.max(0, r.vx * r.vx + r.vy * r.vy + r.vz * r.vz - st.vu * st.vu));
   st.hdg = hdgOfYaw(pipe, r.yaw);
+  const v = Math.hypot(st.vs, st.vu), a = Math.abs(st.s);
+  if (v < L.standSpeed) {
+    // stoi (mapa, znacznik, powrót bezpieczeństwa): twarzą do ściany, na podeście do rampy — nigdy w poprzek
+    st.vs = 0; st.vu = 0;
+    st.hdg = a > pipe.sC ? (st.s > 0 ? Math.PI : 0) : (Math.cos(st.hdg) >= 0 ? 0 : Math.PI);
+    r.travelSign = 1;
+  } else if (a <= pipe.sA) {
+    // wjazd na płaskie dno: prędkość wyrówna się do bliższej ściany (zawsze — na przestrzał się nie przejeżdża)
+    st.alignT = L.alignT;
+  }
+  r.events.push({ type: 'rampEnter' });
   writeSurface(r, st);
   return st;
 }
 
 // ---------------------------------------------------------------- jazda po powierzchni
 
-function pushAccel(r, st, input, P, L, v, dt) {
+// Znak widoku rampy: +1, gdy kamera patrzy wzdłuż +u (stoi po stronie −u), −1 z drugiej strony. Ten sam wybór
+// robi kamera z boku w scene/camera.js (zostaje po stronie, po której już jest). Bez kamery (testy): +1.
+export function viewSign(pipe, camYaw) {
+  if (!Number.isFinite(camYaw)) return 1;
+  return Math.cos(pipe.rot + Math.PI / 2 - camYaw) >= 0 ? 1 : -1;
+}
+
+// Drążek w układzie EKRANU przeliczony na układ rampy. Na rampie kamera stoi z boku, więc lewo / prawo na drążku
+// to lewa / prawa ściana na ekranie (as: + w stronę ściany s > 0), a góra / dół to w poprzek rampy od kamery
+// i do kamery (au: + w stronę +u). out: { as, au, f }.
+export function stickOnRamp(pipe, input, out = {}) {
+  const f = viewSign(pipe, input.camYaw);
+  out.f = f;
+  out.as = clamp(input.steer || 0, -1, 1) * f;
+  out.au = clamp(input.lean || 0, -1, 1) * f;
+  return out;
+}
+
+// Energia docelowa samej jazdy (wysokość nad dnem, m): tuż nad copingiem (dojazd z prędkością lipSpeed), a z trzymanym
+// skokiem wyżej — o airMax przy pełnym naładowaniu (charge 0..1).
+export function driveTargetH(L, pipe, charge = 0) {
+  return pipe.H + L.lipSpeed * L.lipSpeed / (2 * G) + L.airMax * clamp(charge, 0, 1);
+}
+
+const STK = { as: 0, au: 0, f: 1 };
+
+function pushAccel(r, input, P, L, v, wants, dt) {
   const d = P.drive;
-  const wants = input.push > 0.5 || (P.autoPush && !r.pushHold && !(input.brake > 0));
-  const cap = input.push > 0.5 ? L.pushMax : Math.min(L.pushMax, d.cruise * 0.7);
-  if (!wants || input.held.jump || v >= cap) { r.pushPhase = -1; return 0; }
+  if (!wants || input.held.jump || v >= L.pushMax) { r.pushPhase = -1; return 0; }
   r.pushPhase = r.pushPhase < 0 ? 0 : r.pushPhase + dt / d.periodT;
   if (r.pushPhase >= 1) r.pushPhase -= 1;
   return r.pushPhase * d.periodT < d.strokeT ? d.pushDv / d.strokeT * Math.max(0, 1 - (v / d.vCap) ** 3) : 0;
@@ -134,22 +178,24 @@ function pushAccel(r, st, input, P, L, v, dt) {
 function stepRide(r, st, input, world, P, L, dt) {
   const pipe = st.pipe;
   const q = profile(pipe, st.s, Q);
-  const zone = q.zone, onWall = zone === 'arc' || zone === 'vert', side = q.sgn, th = q.th, k = q.k;
+  const zone = q.zone, onWall = zone === 'arc' || zone === 'vert', deck = zone === 'deck', side = q.sgn, th = q.th, k = q.k;
   const y0 = q.y;
   if (st.popT > 0) st.popT = Math.max(0, st.popT - dt);
+  const as = stickOnRamp(pipe, input, STK).as;
+  const au = st.auLock ? 0 : STK.au;
+  const auto = P.autoPump !== false;
+  // przyciski odpychania i hamulca (pad); strzałka w górę / w dół i gałka dotykowa ustawiają je razem z drążkiem —
+  // na rampie to ruch w poprzek, nie gaz i hamulec
+  const pushBtn = input.push > 0.5 && !(input.lean > 0.5), brakeBtn = input.brake > 0.5 && !(input.lean < -0.5);
+  if (r.pushHold && (au || input.steer)) r.pushHold = false;
+  // stoi po przeniesieniu z mapy albo po glebie: sama jazda rusza po chwili bez żadnego wejścia
+  if (r.pushHold && auto && !deck) { st.waitT += dt; if (st.waitT >= L.startDelay) r.pushHold = false; }
+  if (!r.pushHold) st.waitT = 0;
 
-  // przysiad i wyprost (pompowanie)
+  // przysiad i wyprost (pompowanie); trzymany skok ładuje wysokość następnego wylotu
   const c0 = st.c;
   st.c += clamp((input.held.jump ? 1 : 0) - st.c, -dt / L.crouchOut, dt / L.crouchIn);
-
-  // skręt: obrót kierunku jazdy po powierzchni (jak na płaskim)
-  r.lean = stepLean(r.lean, r.steerCmd * (input.steerK ?? 1), P.steer, dt);
-  let v = Math.hypot(st.vs, st.vu);
-  const omega = r.lean * steerOmegaLimit(P.steer, v, P.steerSens ?? 1);
-  if (omega !== 0 && v > EPS) {
-    const a = -omega * dt, ca = Math.cos(a), sa = Math.sin(a), vs = st.vs;
-    st.vs = vs * ca - st.vu * sa; st.vu = vs * sa + st.vu * ca;
-  }
+  st.charge = input.held.jump ? Math.min(1, st.charge + dt / L.chargeT) : Math.max(0, st.charge - dt / L.chargeFall);
 
   // skok: na płaskim dnie i podeście zwykłe wybicie (lot liczy dalej ten plik, lądowanie na powierzchni ze wzoru);
   // na ścianie puszczenie to wyprost, a w strefie wybicia pod copingiem zapowiedź aira
@@ -161,6 +207,7 @@ function stepRide(r, st, input, world, P, L, dt) {
       setMode(r, 'ground');
       pop(r, world, P);
       const fresh = newState(pipe, 'free');
+      fresh.auLock = st.auLock; fresh.spinArmed = Math.abs(input.steer || 0) < L.dirMin;
       r.ramp = fresh; mark(r, fresh);
       return;
     }
@@ -168,17 +215,33 @@ function stepRide(r, st, input, world, P, L, dt) {
     if (up > 0 && left <= Math.max(L.lipZone, L.lipZoneT * up)) st.popT = L.popMemory;
   }
 
-  // grawitacja wzdłuż łuku i ruch; prędkość po kroku dociągana do zachowania energii (bez strat na szwach)
-  let E0 = 0.5 * v * v + G * y0;
-  const vsPrev = st.vs;
-  st.vs -= G * Math.sin(th) * side * dt;
-  const sPrev = st.s;
+  // w poprzek rampy: drążek góra / dół prowadzi linię (carving); bez drążka ruch w bok wygasa, a tuż po wjeździe
+  // z boku prędkość obraca się w stronę bliższej ściany (wyrównanie, bez straty prędkości)
+  const ang0 = Math.atan2(st.vu, st.vs), v0 = Math.hypot(st.vs, st.vu);
+  if (deck) st.vu += clamp(au * L.deckSpeed - st.vu, -L.deckAcc * dt, L.deckAcc * dt);
+  else if (Math.abs(au) >= L.dirMin) {
+    st.alignT = 0;
+    const tg = au * L.carveSpeed;
+    if (!(st.vu * au > 0 && Math.abs(st.vu) > Math.abs(tg))) st.vu += clamp(tg - st.vu, -L.carveAcc * dt, L.carveAcc * dt);
+  } else if (st.alignT > 0 && zone === 'flat' && v0 > 0.3) {
+    const a = Math.abs(ang0);
+    const want = a < Math.PI / 2 - 1e-3 ? 0 : a > Math.PI / 2 + 1e-3 ? Math.PI : (st.s <= 0 ? 0 : Math.PI);
+    const d = wrap(want - ang0), stepA = clamp(d, -L.alignRate * dt, L.alignRate * dt), a1 = ang0 + stepA;
+    st.vs = v0 * Math.cos(a1); st.vu = v0 * Math.sin(a1);
+    st.alignT = Math.abs(d - stepA) < 1e-3 ? 0 : Math.max(0, st.alignT - dt);
+  } else { st.alignT = 0; st.vu -= clamp(st.vu, -L.carveDecay * dt, L.carveDecay * dt); }
+
+  // wzdłuż rampy: grawitacja po łuku; energia ruchu wzdłuż s zachowana między krokami (bez strat na szwach)
+  const Es0 = 0.5 * st.vs * st.vs + G * y0;
+  const vsPrev = st.vs, sPrev = st.s;
+  if (deck) st.vs += clamp(as * L.deckSpeed - st.vs, -L.deckAcc * dt, L.deckAcc * dt);
+  else st.vs -= G * Math.sin(th) * side * dt;
   let s1 = st.s + st.vs * dt, u1 = st.u + st.vu * dt;
 
   // coping: dojazd od środka rampy
   if (Math.abs(sPrev) <= pipe.sC && Math.abs(s1) > pipe.sC) {
     st.vs = vsPrev;                                   // prędkość z początku kroku; brakujący kawałek ściany doliczy lot
-    arriveLip(r, st, input, P, L, side, pipe.sC - Math.abs(sPrev));
+    arriveLip(r, st, input, P, L, side, pipe.sC - Math.abs(sPrev), as, au);
     return;
   }
   const wasDeck = Math.abs(sPrev) > pipe.sC;
@@ -186,48 +249,86 @@ function stepRide(r, st, input, world, P, L, dt) {
   // barierki podestu z tyłu i po bokach; na ścianie rider nie zjeżdża z boku rampy
   if (Math.abs(s1) > pipe.sEnd - L.sideMargin) { s1 = sgn(s1) * (pipe.sEnd - L.sideMargin); if (st.vs * sgn(s1) > 0) st.vs = 0; }
   const z1 = profile(pipe, s1, Q);
+  const flat1 = z1.zone === 'flat', deck1 = z1.zone === 'deck', wall1 = !flat1 && !deck1, side1 = z1.sgn, y1 = z1.y;
+  // bok rampy: wyjeżdża się bokiem tylko z płaskiego dna i dopiero po przytrzymaniu drążka w stronę krawędzi przy niej
+  // przez exitHold (czas przy krawędzi liczy się też na ścianie, więc wyjazd nie czeka na kolejne przejazdy przez dno);
+  // inaczej krawędź zatrzymuje ruch w bok. Drążek trzymany od wjazdu nie liczy się (auLock).
   const edge = pipe.W / 2 - L.sideMargin;
-  // prędkość w bok ginie na krawędzi (z energią): nie zamienia się w jazdę w górę ściany
-  if (z1.zone !== 'flat' && Math.abs(u1) > edge) { u1 = sgn(u1) * edge; if (st.vu * sgn(u1) > 0) { E0 -= 0.5 * st.vu * st.vu; st.vu = 0; } }
+  const atEdge = Math.abs(u1) >= edge - 1e-6;
+  if (atEdge && au * sgn(u1) >= 0.5) st.exitT += dt; else st.exitT = 0;
+  const open = flat1 && st.exitT >= L.exitHold;
+  if (!open && Math.abs(u1) > edge) { u1 = sgn(u1) * edge; if (st.vu * sgn(u1) > 0) st.vu = 0; }
+  if (open && atEdge && au * sgn(u1) >= 0.5 && st.vu * sgn(u1) < L.exitSpeed) st.vu = sgn(u1) * L.exitSpeed;
   st.s = s1; st.u = u1;
-  const y1 = z1.y, wall1 = z1.zone === 'arc' || z1.zone === 'vert';
-  const want = 2 * (E0 - G * y1), now = st.vs * st.vs + st.vu * st.vu;
-  if (want > 1e-4 && now > 1e-6) { const f = Math.sqrt(want / now); st.vs *= f; st.vu *= f; }
-  v = Math.hypot(st.vs, st.vu);
+  if (!deck && !deck1) {
+    const want = 2 * (Es0 - G * y1);
+    if (want > 1e-4 && Math.abs(st.vs) > 1e-3) st.vs = sgn(st.vs) * Math.sqrt(want);
+  }
 
-  // pompowanie na łuku
-  const dc = st.c - c0;
-  if (dc !== 0 && k > 0 && v > 0.2) {
-    const energyH = v * v / (2 * G) + y1;
-    let v2 = pumpSpeed(L, v, dc, k);
-    if (v2 > v && energyH >= pipe.H + L.maxAir) v2 = v;
-    if (v2 !== v) { const f = v2 / v; st.vs *= f; st.vu *= f; v = v2; }
-  }
-  // opory (auto-pompowanie znosi je, gdy rider ma już energię do jazdy po ścianach), hamulec, odpychanie
-  const energyH = v * v / (2 * G) + y1;
-  const assisted = P.autoPump !== false && energyH >= L.assistMinH && !(input.brake > 0);
-  let dec = assisted ? 0 : (L.crr * G + L.kAero * v * v) * dt;
-  if (!wall1 && input.brake > 0) dec += P.drive.brake * input.brake * dt;
-  if (dec > 0 && v > EPS) { const v2 = Math.max(0, v - dec), f = v2 / v; st.vs *= f; st.vu *= f; v = v2; }
-  if (!wall1 && input.brake > 0 && v < P.drive.stopSpeed) { st.vs = 0; st.vu = 0; v = 0; }
-  if (wall1) r.pushPhase = -1;
-  else {
-    const a = pushAccel(r, st, input, P, L, v, dt);
-    if (a > 0) {
-      if (v < 0.2) r.travelSign = 1;
-      const dirH = v >= 0.2 ? Math.atan2(st.vu, st.vs) : st.hdg + (r.travelSign < 0 ? Math.PI : 0);
-      st.vs += Math.cos(dirH) * a * dt; st.vu += Math.sin(dirH) * a * dt;
-      v = Math.hypot(st.vs, st.vu);
+  // kierunek jazdy wzdłuż rampy: z prędkości; stojąc — w dół ściany albo tam, dokąd patrzy
+  const facing = Math.cos(st.hdg) * r.travelSign >= 0 ? 1 : -1;
+  const dS = Math.abs(st.vs) > 0.15 ? sgn(st.vs) : wall1 ? -side1 : facing;
+  const along = as * dS;                         // > 0: drążek w stronę ściany, do której jedzie
+  let braking = false, turning = false;
+  if (!deck1) {
+    // pompowanie na łuku: wyprost dokłada; przysiad zabiera tylko bez samej jazdy (z nią przysiad to ładowanie wylotu)
+    const dc = st.c - c0, av = Math.abs(st.vs);
+    if (dc !== 0 && k > 0 && av > 0.2 && !(auto && dc > 0)) {
+      let v2 = pumpSpeed(L, av, dc, k);
+      if (v2 > av && av * av / (2 * G) + y1 >= pipe.H + L.maxAir) v2 = av;
+      st.vs = sgn(st.vs) * v2;
     }
-    // stojąca deska obraca się w miejscu za drążkiem (jak przy przeszkodzie na ziemi)
-    if (v < P.steer.lowSpeed && input.steer) st.hdg -= clamp(input.steer, -1, 1) * P.steer.omegaMax * (1 - v / P.steer.lowSpeed) * dt;
+    if (flat1 && Math.abs(st.vs) < L.turnSpeed && Math.abs(as) >= L.dirMin && (along < 0 || Math.abs(st.vs) < 0.15)) {
+      // wolno na płaskim: drążek w stronę ściany obraca ridera i rusza w jej stronę. Kierunek bierze się z drążka,
+      // nie z tego, dokąd patrzy deska: po zjeździe fakie deska już patrzy na tę ścianę, więc bez obrotu rider
+      // po prostu przestaje jechać tyłem (inaczej napęd ciągnąłby go dalej tyłem i stałby w miejscu)
+      const d = wrap((as > 0 ? 0 : Math.PI) - st.hdg);
+      if (st.kick <= 0) {
+        if (Math.abs(d) > 0.35) { st.kick = Math.abs(d); st.kickDir = sgn(d); }
+        else if (Math.abs(st.vs) < 0.15) r.travelSign = 1;
+      }
+      st.vs += sgn(as) * L.turnAcc * dt;
+      turning = true;
+      r.pushHold = false;
+    } else if (brakeBtn) {
+      // hamuje tylko przycisk hamulca: drążek przeciw jeździe nie wytraca prędkości (trzymany stale kierunek ma
+      // zaprowadzić ridera do tej ściany, a nie zatrzymać go w pół drogi)
+      braking = true;
+      st.vs = sgn(st.vs) * Math.max(0, Math.abs(st.vs) - L.brakeAcc * dt);
+      if (flat1 && Math.abs(st.vs) < P.drive.stopSpeed) st.vs = 0;
+    }
+    const dirD = turning ? sgn(as) : Math.abs(st.vs) > 0.15 ? sgn(st.vs) : wall1 ? -side1 : facing;
+    if (auto) {
+      // sama jazda: napęd w kierunku jazdy do energii docelowej (driveTargetH), nad nią łagodne wytracanie
+      r.pushPhase = -1;
+      if (!braking && !r.pushHold && !turning) {        // (zawracanie na dnie prowadzi sam drążek)
+        const tgt = G * driveTargetH(L, pipe, st.charge), Es = 0.5 * st.vs * st.vs + G * y1;
+        if (Es < tgt) {
+          const a = (input.held.jump ? L.driveAccCrouch : L.driveAcc) * (along >= L.dirMin || pushBtn ? L.driveStick : 1);
+          st.vs = dirD * Math.min(Math.abs(st.vs) + a * dt, Math.sqrt(Math.max(0, 2 * (tgt - G * y1))));
+        } else if (Es > tgt + G * L.bleedBand && st.popT <= 0) {
+          st.vs = sgn(st.vs) * Math.max(Math.sqrt(Math.max(0, 2 * (tgt - G * y1))), Math.abs(st.vs) - L.driveBleed * dt);
+        }
+      }
+    } else {
+      // czysta fizyka: opory, a na płaskim odpychanie (drążek w stronę jazdy, przycisk albo samo odpychanie z ustawień)
+      const av2 = Math.abs(st.vs), dec = (L.crr * G + L.kAero * av2 * av2) * dt;
+      if (av2 > EPS) st.vs = sgn(st.vs) * Math.max(0, av2 - dec);
+      if (wall1) r.pushPhase = -1;
+      else {
+        const wants = !braking && (along >= L.dirMin || pushBtn || (P.autoPush && !r.pushHold));
+        const a = pushAccel(r, input, P, L, Math.abs(st.vs), wants, dt);
+        if (a > 0) st.vs += dirD * a * dt;
+      }
+    }
   }
+  const v = Math.hypot(st.vs, st.vu);
 
   // kierunek deski: idzie za kierunkiem jazdy; gdy jazda się odwraca (szczyt bez skrętu), deska zostaje — fakie.
-  // Mocny skręt przy szczycie to kickturn: deska obraca się o 180° i rider zjeżdża przodem.
+  // Drążek mocno w dół ściany przy szczycie to kickturn: deska obraca się o 180° i rider zjeżdża przodem.
   const K = L.kick;
-  if (st.kick <= 0 && wall1 && z1.th > K.minSlope && v < K.speed && Math.abs(r.steerCmd) >= K.steer && side * st.vs > -0.4) {
-    st.kick = Math.PI; st.kickDir = -sgn(r.steerCmd);
+  if (st.kick <= 0 && wall1 && z1.th > K.minSlope && Math.abs(st.vs) < K.speed && as * side1 <= -K.steer && side1 * st.vs > -0.4) {
+    st.kick = Math.PI; st.kickDir = r.stanceSign < 0 ? -1 : 1;
     r.events.push({ type: 'kickturn' });
   }
   if (st.kick > 0) {
@@ -243,12 +344,16 @@ function stepRide(r, st, input, world, P, L, dt) {
     st.hdg += clamp(d, -L.followRate * dt, L.followRate * dt);
   }
   st.hdg = wrap(st.hdg);
+  // pochylenie w łuk (tylko rysunek): z tempa obrotu kierunku jazdy po powierzchni
+  const turn = v > 1 && v0 > 1 ? wrap(Math.atan2(st.vu, st.vs) - ang0) / dt : 0;
+  r.lean = stepLean(r.lean, clamp(-turn / L.leanRate, -1, 1), P.steer, dt);
 
   // zjazd z płaskiego dna bokiem: dalej zwykła jazda po ziemi
-  if (z1.zone === 'flat' && Math.abs(st.u) > pipe.W / 2) {
+  if (flat1 && Math.abs(st.u) > pipe.W / 2) {
     writeSurface(r, st);
     r.speed = Math.hypot(r.vx, r.vz);
     r.nx = 0; r.ny = 1; r.nz = 0;
+    r.events.push({ type: 'rampExit' });
     release(r);
     return;
   }
@@ -268,25 +373,25 @@ function copingPoint(r, st, L) {
   mark(r, st);
 }
 
-function arriveLip(r, st, input, P, L, side, gap = 0) {
+function arriveLip(r, st, input, P, L, side, gap = 0, as = 0, au = 0) {
   const v = Math.hypot(st.vs, st.vu);
   const grind = !!input.held.grind || input.grindBufT <= P.grind.buffer + EPS;
-  const stickY = Math.abs(input.lean) >= L.dirMin ? input.lean : (input.push > 0.5 ? 1 : input.brake > 0.5 ? -1 : 0);
-  // prośba o air to tylko drążek w przód; skręt (carving), hamulec i drążek w dół nią nie są
-  const dir = stickY > 0;
-  const d = lipDecision(L, { speed: v, angle: Math.atan2(Math.abs(st.vu), Math.abs(st.vs)), popped: st.popT > 0, dir, grind,
-    stickX: input.steer, stickY });
+  // drążek w układzie rampy: w stronę podestu (+) / od niego (−) wybiera stall z Grindem; air daje tylko wybicie
+  const fwd = as * side, stickY = Math.abs(fwd) >= L.dirMin ? fwd : 0;
+  const d = lipDecision(L, { speed: v, angle: Math.atan2(Math.abs(st.vu), Math.abs(st.vs)), popped: st.popT > 0, grind,
+    stickX: au, stickY });
   const popped = st.popT > 0;
-  st.side = side; st.popT = 0; st.kick = 0; st.c = 0;
+  st.side = side; st.popT = 0; st.kick = 0; st.c = 0; st.charge = 0; st.alignT = 0;
+  st.lipV = Math.abs(st.vs);
   r.crouchT = 0;
-  if (d.kind === 'air') startAir(r, st, L, popped, gap);
-  else if (d.kind === 'grind') startCopingGrind(r, st, input, P, L, v, grind);
+  if (d.kind === 'air') startAir(r, st, input, L, popped, gap);
+  else if (d.kind === 'grind') startCopingGrind(r, st, input, P, L, v, grind, stickY);
   else startStall(r, st, P, L, d.slot, grind);
 }
 
 function resetBalance(r) { r.bal = 0; r.balVel = 0; r.kickT = 0; }
 
-function startCopingGrind(r, st, input, P, L, v, forced) {
+function startCopingGrind(r, st, input, P, L, v, forced, fwd = 0) {
   const pipe = st.pipe, g = P.grind;
   st.st = 'grind'; st.dir = sgn(st.vu); st.t = 0; st.armed = false;
   const speed = Math.abs(st.vu);
@@ -295,7 +400,7 @@ function startCopingGrind(r, st, input, P, L, v, forced) {
   const tX = st.dir * pipe.latX, tZ = st.dir * pipe.latZ;           // kierunek jazdy w świecie
   const inX = -st.side * pipe.dirX, inZ = -st.side * pipe.dirZ;     // wnętrze rampy: stamtąd przyjechał
   const fromLeft = inX * -tZ + inZ * tX < 0;
-  const stick = Math.abs(input.lean) >= g.variantStick ? input.lean : 0;
+  const stick = Math.abs(fwd) >= g.variantStick ? fwd : 0;
   const variant = g.angleVariants === false
     ? { id: null, family: 'along', yawOff: Math.abs(wrap(st.hdg - travel)) > Math.PI / 2 ? Math.PI : 0 }
     : grindVariant(g, wrap(st.hdg - travel), stick, fromLeft);
@@ -402,8 +507,18 @@ function stepStall(r, st, input, P, L, dt) {
   // Drążek nie rusza balansu stalla: wybiera stall (U / D / bok) przy wjeździe, więc to samo wychylenie nie może
   // wywracać. Wjazd na podest (drążek w przód) liczy się dopiero, gdy drążek był w środku już w stallu.
   if (lipBalance(r, input, P, L, L.stallEase, dt, false)) { lipBail(r, st, L); return; }
-  if (Math.abs(input.lean) < L.dirMin && !(input.push > 0.5)) st.armed = true;
-  const forward = st.armed && (input.push > 0.5 || input.lean >= 0.5);
+  // spóźnione wybicie: skok puszczony tuż po dojeździe do rury jeszcze daje air (palec na telefonie)
+  if (input.released.jump && st.t <= L.lateRelease && st.lipV >= L.lateMinSpeed && !input.held.grind) {
+    r.crouchT = 0;
+    endLip(r, 'pop');
+    st.vs = st.side * st.lipV; st.vu = 0;
+    startAir(r, st, input, L, true, 0);
+    return;
+  }
+  const fwd = stickOnRamp(pipe, input, STK).as * st.side;        // drążek w stronę podestu
+  const pushBtn = input.push > 0.5 && !(input.lean > 0.5);
+  if (Math.abs(fwd) < L.dirMin && !pushBtn) st.armed = true;
+  const forward = st.armed && (pushBtn || fwd >= 0.5);
   st.deckT = forward ? st.deckT + dt : 0;
   if (st.deckT >= L.deckHold && st.t >= 0.15) {
     // z drążkiem w przód wjazd na podest: rider staje pół metra za copingiem, przodem do rampy przy następnym ruchu
@@ -428,16 +543,20 @@ function stepStall(r, st, input, P, L, dt) {
 
 // ---------------------------------------------------------------- air nad copingiem
 
-function startAir(r, st, L, popped, gap = 0) {
+function startAir(r, st, input, L, popped, gap = 0) {
   st.st = 'air'; st.h = -gap * Math.sin(st.pipe.top); st.t = 0;
-  // pionowy lot nad copingiem: cała prędkość wjazdu po ścianie idzie w górę (wybicie dokłada popBoost), boczna zostaje
-  st.vh = Math.abs(st.vs) + (popped ? L.popBoost : 0); st.vs = 0;
+  // drążek trzymany od najazdu („w stronę ściany”) nie jest prośbą o obrót: obraca dopiero po powrocie do środka
+  st.spinArmed = Math.abs(input.steer || 0) < L.dirMin;
+  // pionowy lot nad copingiem: cała prędkość wjazdu po ścianie idzie w górę, boczna zostaje; wybicie dokłada popBoost,
+  // ale nie ponad lot na wysokość airCap (kolejne wybicia nie windują ridera coraz wyżej)
+  const vin = Math.abs(st.vs), cap = Math.sqrt(2 * G * L.airCap);
+  st.vh = popped ? Math.max(vin, Math.min(vin + L.popBoost, cap)) : vin; st.vs = 0;
   // deska najechała skosem: w locie prostuje się do linii spadku (bez tego powrót bez obrotu kończył się glebą za kąt)
   const k = wrap(st.hdg - (st.side > 0 ? 0 : Math.PI));
   st.skew = Math.abs(k) > Math.PI / 2 ? wrap(k - Math.PI) : k;
   enterAir(r);
   r.airPopped = popped;
-  if (popped) r.events.push({ type: 'pop', h: L.popBoost * L.popBoost / (2 * G), ramp: true });
+  if (popped) r.events.push({ type: 'pop', h: (st.vh - vin) * (st.vh - vin) / (2 * G), ramp: true });
   writeAir(r, st);
 }
 
@@ -458,8 +577,10 @@ function stepRampAir(r, st, input, P, L, dt) {
   const pipe = st.pipe;
   st.t += dt; r.airT += dt;
   if (input.released.jump) r.crouchT = 0;
-  // obrót z drążka i przycisków obrotu: wokół normalnej ściany (deska zostaje równolegle do niej)
-  const turn = clamp((r.spinLock ? 0 : input.steer) + (input.spin || 0), -1, 1);
+  // obrót z drążka i przycisków obrotu: wokół normalnej ściany (deska zostaje równolegle do niej). Drążek obraca
+  // dopiero po powrocie do środka w locie (świeże wychylenie); przyciski obrotu zawsze
+  if (Math.abs(input.steer || 0) < L.dirMin) st.spinArmed = true;
+  const turn = clamp((r.spinLock || !st.spinArmed ? 0 : input.steer) + (input.spin || 0), -1, 1);
   const dyaw = turn * L.spinRate * dt;
   const dk = clamp(st.skew, -L.airAlign * dt, L.airAlign * dt);
   st.skew -= dk;
@@ -467,17 +588,12 @@ function stepRampAir(r, st, input, P, L, dt) {
   st.h += st.vh * dt - 0.5 * G * dt * dt;
   st.vh -= G * dt;
   st.u += st.vu * dt;
-  if (Math.abs(st.u) > pipe.W / 2 + 0.3) {
-    // wyleciał bokiem poza rampę: dalej zwykły lot
-    writeAir(r, st);
-    release(r);
-    return;
-  }
+  // krawędź boczna trzyma też w locie (jak w jeździe): rider nie wylatuje bokiem poza rampę z 4 m
+  const edge = pipe.W / 2 - L.sideMargin;
+  if (Math.abs(st.u) > edge) { st.u = sgn(st.u) * edge; st.vu = 0; }
   if (st.h > 0 || st.vh > 0) { writeAir(r, st); return; }
 
   // powrót na ścianę
-  const edge = pipe.W / 2 - L.sideMargin;
-  st.u = clamp(st.u, -edge, edge);
   st.h = 0;
   const down = st.side > 0 ? Math.PI : 0;
   const vdown = Math.abs(st.vh);
@@ -504,7 +620,8 @@ function stepFree(r, st, input, P, L, dt) {
   const pipe = st.pipe;
   r.airT += dt;
   if (input.released.jump) r.crouchT = 0;
-  const turn = clamp((r.spinLock ? 0 : input.steer) + (input.spin || 0), -1, 1);
+  if (Math.abs(input.steer || 0) < L.dirMin) st.spinArmed = true;
+  const turn = clamp((r.spinLock || !st.spinArmed ? 0 : input.steer) + (input.spin || 0), -1, 1);
   const dyaw = turn * P.air.yawRate * dt;
   r.yaw -= dyaw; r.airYaw -= dyaw;
   const l0 = locate(pipe, r.x, r.z, LOC), p0 = l0.p;
@@ -631,6 +748,7 @@ export function stepRamp(r, input, world, P, dt) {
     r.ramp = st;
     if (st.st === 'ride') return true;                // krok wejścia: stan przeliczony na powierzchnię
   }
+  if (st.auLock && Math.abs(input.lean || 0) < L.dirMin) st.auLock = false;   // drążek wrócił do środka (w dowolnym stanie)
   switch (st.st) {
     case 'ride': stepRide(r, st, input, world, P, L, dt); break;
     case 'air': stepRampAir(r, st, input, P, L, dt); break;

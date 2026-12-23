@@ -125,6 +125,7 @@ export const ICON_CLASSES = Object.freeze({
   kicker: { type: 'park', label: 'Kicker' },
   bench: { type: 'bench', label: 'Ławka' },
   picnic: { type: 'table', label: 'Stół piknikowy' },
+  bench90: { type: 'bench', label: 'Ławka z lat 90.' },
 });
 
 // „Schody 1 stopień”, „Schody 3 stopnie”, „Schody 5 stopni”.

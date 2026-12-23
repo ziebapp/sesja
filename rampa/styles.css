@@ -11,7 +11,7 @@ canvas{display:block;width:100%;height:100dvh;touch-action:none}
 .hud-line.bailed{color:#ffb4a2;text-decoration:line-through}
 .hud-trick{left:50%;bottom:calc(62px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:15px}
 .hud-best{left:50%;top:calc(18px + env(safe-area-inset-top));transform:translateX(-50%);font-size:18px;color:#ffe2a8}
-.hud-message{left:50%;top:calc(48px + env(safe-area-inset-top));transform:translateX(-50%);font-size:15px}
+.hud-message{left:50%;top:calc(48px + env(safe-area-inset-top));transform:translateX(-50%);font-size:15px;width:max-content;max-width:92vw;text-align:center}
 .hud-hint{left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);font-size:15px;padding:4px 10px;border-radius:12px;background:rgba(30,22,14,.32)}
 .hud-bal{border:2px solid rgba(255,248,236,.9);border-radius:6px;background:rgba(30,22,14,.45);transition:opacity .12s}
 .hud-bal.h{left:50%;top:max(var(--bal-top,38%),calc(12px + env(safe-area-inset-top)));width:180px;height:14px;transform:translateX(-50%)}

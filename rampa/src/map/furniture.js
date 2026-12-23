@@ -5,7 +5,7 @@ import { Surface } from '../vehicles/params.js';
 import { pipeShapes, pipeCoping } from './pipe-shapes.js';   // [rampy] rampa analityczna (miniramp z promieniem r)
 
 export const GRINDABLE = ['ledge', 'rail', 'curb', 'bench', 'stairs', 'bank', 'planter',
-                          'miniramp', 'quarter', 'kicker', 'funbox', 'picnic', 'ramp', 'terrace'];
+                          'miniramp', 'quarter', 'kicker', 'funbox', 'picnic', 'ramp', 'terrace', 'bench90'];
 export const SCENERY = ['fence', 'canopy', 'chimney'];    // tylko kolizja, bez krawędzi
 export const MOVABLE = ['bench'];
 // Łuk rampy: płaskie fasety do kąta stycznej topDeg (najbardziej stroma faseta ma ny ≥ collide.minNy).
@@ -23,6 +23,12 @@ const PLANTER = { w: 1.2, h: 0.5, roundR: 1.0, roundSegs: 32, roundBoxes: 4 };
 const COPING = { above: 0.02 };                // oś rury copingu nad szczytem łuku
 const FUNBOX = { deg: 18, wall: 0.4 };
 const PICNIC = { len: 1.8, topW: 0.75, topH: 0.70, seatW: 0.28, seatH: 0.45, seatOff: 0.62 };
+// Ławka z lat 90. (stała, nie do przenoszenia): siedzisko i oparcie z grubych desek z turkusowego plastiku z recyklingu
+// na betonowych prefabrykowanych podporach. Długość obj.len (domyślnie len: trzy przęsła), przód siedziska to lokalne +x.
+// Deski leżą między blokami końcowymi (end wzdłuż ławki, endD w głąb, endH wysokości — wystają nad siedzisko jak
+// małe murki); seatX / backX: zakres siedziska i oś oparcia w poprzek.
+export const BENCH90 = { len: 6, seat: 0.45, back: 0.80, seatX: [-0.18, 0.24], backX: -0.24, backThick: 0.08,
+  end: 0.30, endX: [-0.30, 0.26], endH: 0.50, bays: 3 };
 const FENCE = { thick: 0.06 };
 const CANOPY = { post: 0.2, maxGap: 6 };
 // Podjazd dla wózków: pochylnia o długości len i wysokości h, z murkiem po stronie `side` (±1 wzdłuż lokalnego x).
@@ -198,6 +204,13 @@ const EDGES = {
     const t = obj.len / 2, mat = obj.mat ?? MAT.CONCRETE;
     for (let i = 0; i < obj.n; i++) E.add('ledge', [f.pt(i * obj.tread, (i + 1) * obj.rise, -t), f.pt(i * obj.tread, (i + 1) * obj.rise, t)], mat);
   },
+  // Ławka z lat 90.: przód siedziska i wierzch oparcia (plastik, ślizga się jak drewno) oraz wierzchy betonowych końców.
+  bench90(obj, f, E) {
+    const B = BENCH90, t = (obj.len ?? B.len) / 2, in1 = t - B.end;
+    E.add('ledge', [f.pt(B.seatX[1], B.seat, -in1), f.pt(B.seatX[1], B.seat, in1)], MAT.WOOD);
+    E.add('ledge', [f.pt(B.backX, B.back, -in1), f.pt(B.backX, B.back, in1)], MAT.WOOD);
+    for (const s of [-1, 1]) E.add('ledge', [f.pt(B.endX[0], B.endH, s * t), f.pt(B.endX[1], B.endH, s * t)], MAT.CONCRETE);
+  },
   picnic(obj, f, E) {
     const { len, topW, topH, seatW, seatH, seatOff } = PICNIC, t = len / 2;
     for (const s of [1, -1]) {
@@ -310,6 +323,16 @@ const SHAPES = {
     }
     if (obj.fence > 0) out.push(f.box(obj.n * obj.tread + TERRACE.fenceT / 2, 0, TERRACE.fenceT, obj.n * obj.rise + obj.fence, obj.len));
     return out;
+  },
+  bench90(obj, f) {
+    const B = BENCH90, len = obj.len ?? B.len, in1 = len - 2 * B.end;
+    const sx = (B.seatX[0] + B.seatX[1]) / 2, ex = (B.endX[0] + B.endX[1]) / 2;
+    return [
+      f.box(sx, 0, B.seatX[1] - B.seatX[0], B.seat, in1),
+      f.box(B.backX, 0, B.backThick, B.back, in1),
+      f.box(ex, -(len - B.end) / 2, B.endX[1] - B.endX[0], B.endH, B.end),
+      f.box(ex, (len - B.end) / 2, B.endX[1] - B.endX[0], B.endH, B.end),
+    ];
   },
   picnic(obj, f) {
     const { len, topW, topH, seatW, seatH, seatOff } = PICNIC;

@@ -15,7 +15,7 @@ export const PAINT = Object.freeze({
 });
 
 const OBJ_COLORS = Object.freeze({
-  ledge: '#8d8272', planter: '#8d8272', stairs: '#cfc6b6', bank: '#9a9184', bench: '#8a5a33', picnic: '#8a5a33',
+  ledge: '#8d8272', planter: '#8d8272', stairs: '#cfc6b6', bank: '#9a9184', bench: '#8a5a33', picnic: '#8a5a33', bench90: '#3fa59c',
   miniramp: '#c9a36a', quarter: '#c9a36a', funbox: '#c9a36a', kicker: '#c9a36a', chimney: '#a4583c',
   ramp: '#9a9184', terrace: '#b9b5ac',
 });

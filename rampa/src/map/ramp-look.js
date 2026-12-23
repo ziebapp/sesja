@@ -1,29 +1,38 @@
-// Stara rampa stadionu i jej otoczenie z pamięci właściciela: ogromny, wąski stalowy halfpipe ze starym czerwonym
+// Stara rampa stadionu i jej otoczenie z pamięci właściciela: ogromny, szeroki (9,6 m) stalowy halfpipe ze starym czerwonym
 // lakierem na nitowanych arkuszach, szkielet z niebieskich rur, podesty z barierkami i drabinkami; obok betonowe
 // boisko do piłki ręcznej z bramkami w biało-czerwone pasy i ścianka tenisowa.
 // Geometria idzie do siatki detali strefy (shader budynków, rodzaj EXTRA): rury szkieletu, barierki i drabinki to
-// płaskie czworokąty, z których shader wycina rury (jak balustrady), więc cała rampa to ok. 150 trójkątów i żadnego
-// nowego wywołania rysowania; z daleka rury rzedną zamiast migotać. Boisko leży w siatce podłoża (rodzaj 8).
+// płaskie czworokąty, z których shader wycina rury (jak balustrady), więc cała rampa to ok. 180 trójkątów i żadnego
+// nowego wywołania rysowania; z daleka rury rzedną zamiast migotać. Szeroką blachę niosą cztery kratownice wzdłuż
+// rampy (dwie boczne i dwie pośrednie co frameBay) oraz ramy poprzeczne z krzyżulcami w każdym polu: za podestem,
+// pod copingiem i niska pod łukiem. Boisko leży w siatce podłoża (rodzaj 8).
 // Bez three.js.
 import { hexToRgb, srgbToLinear, glslVec3 } from '../scene/palette.js';
 import { createPipe, profile, surfacePoint } from '../physics/ramp-shape.js';
+import { BENCH90 } from './furniture.js';
 
 // Tryby rodzaju EXTRA (aBld2.y) tej scenki; numery od 20, żeby nie wchodzić w tryby z lm-glsl.js.
 export const XR = {
   SHEET: 20,     // blacha jazdy: (u w poprzek, s wzdłuż łuku, 0, spód 0/1)
-  TUBES: 21,     // rury wycinane z czworokąta: (x, y, typ, parametr); typ 0 kratownica boczna, 1 rama poprzeczna,
-                 // 2 barierka (wzdłuż, nad podestem, 2, długość), 3 drabinka (w poprzek, wysokość, 3, 0)
+  TUBES: 21,     // rury wycinane z czworokąta: (x, y, typ, parametr); typ 0 kratownica wzdłuż rampy, 1 rama poprzeczna
+                 // (parametr: szerokość), 2 barierka (wzdłuż, nad podestem, 2, długość), 3 drabinka (w poprzek,
+                 // wysokość, 3, 0), 4 niska rama poprzeczna pod łukiem (parametr: wysokość ramy)
   TWALL: 22,     // ścianka tenisowa: (u, v, L, H)
   GOAL: 23,      // bramka do ręcznej: (u od osi, v, szerokość, wysokość); wnętrze wycięte
+  PLANK: 24,     // deski ławki z lat 90.: (u w poprzek desek, v wzdłuż, szerokość deski, 0 lico / 1 bok deski)
 };
 export const XR_MIN = 19.5;
 
 // Wymiary rampy wpisane w shader kratownicy (jedna taka rampa w grze; test pilnuje zgodności z obiektem mapy).
-export const PIPE_DIMS = { w: 3.2, h: 3.4, r: 3.1, flat: 4.2, deck: 2.5 };
+export const PIPE_DIMS = { w: 9.6, h: 3.4, r: 3.1, flat: 4.2, deck: 2.5 };
 export const RAMP_LOOK = {
   red: 0x8e2a20, blue: 0x2b5ea6, rust: 0x6d3a1d, steel: 0x77787b, concrete: 0xa7a59e, courtConcrete: 0x9c9a92, white: 0xe6e3da, goalRed: 0xb3271f,
-  arcSegs: 8, copingR: 0.045, sheet: 0.03, slab: 0.018, rail: 1.05, ladderW: 0.5, bay: 1.15,
+  arcSegs: 8, underSegs: 4, under: 0.09, copingR: 0.045, sheet: 0.03, slab: 0.018, rail: 1.05, ladderW: 0.5, bay: 1.15,
+  frameBay: 3.2,            // m: rozstaw kratownic wzdłuż rampy i pól ram poprzecznych (szerokość dawnej, wąskiej rampy)
+  lowFrame: 2,              // niska rama poprzeczna pod łukiem stoi przy tym słupku kratownicy (licząc od stopy łuku)
   court: { goalW: 3, goalH: 2, lift: 0.004 }, wall: { net: 0.914 },
+  // ławka z lat 90.: wypłowiały turkusowy plastik z recyklingu, deski grubości plank, szczelina gap, łby śrub nad podporami
+  bench: { turq: 0x2fa59c, plank: 0.045, gap: 0.012, seatPlanks: 3, backPlanks: 2, backY: [0.50, 0.80], lean: 0.04, post: 0.2 },
 };
 const lin = (h) => hexToRgb(h).map(srgbToLinear);
 const gl = (h) => glslVec3(lin(h));
@@ -57,10 +66,17 @@ export function drawPipe(obj, buf) {
     const s0 = cuts[i], s1 = cuts[i + 1], mid = (s0 + s1) / 2, n = N(mid);
     const sv = (u, s, under) => V(red, XR.SHEET, [u, s, 0, under], seed);
     buf.quad(S(s0, -hw), S(s0, hw), S(s1, hw), S(s1, -hw), n, sv(-hw, s0, 0), sv(hw, s0, 0), sv(hw, s1, 0), sv(-hw, s1, 0));
-    const zone = profile(pipe, mid, q).zone;
-    if (zone === 'arc' || zone === 'vert') {
-      const d = 0.03;
-      buf.quad(S(s0, -hw, -d), S(s0, hw, -d), S(s1, hw, -d), S(s1, -hw, -d), neg(n), sv(-hw, s0, 1), sv(hw, s0, 1), sv(hw, s1, 1), sv(-hw, s1, 1));
+  }
+  // spód blachy pod łukami i pionem: widać go tylko przez kratownice, więc łuk ma tu połowę pasów (underSegs)
+  // i leży under niżej (rzadsza łamana nie przebija wierzchu)
+  for (const sg of [-1, 1]) {
+    const us = [];
+    for (let i = 0; i <= K.underSegs; i++) us.push(sg * (pipe.sA + pipe.arcLen * i / K.underSegs));
+    if (pipe.vert > 0) us.push(sg * pipe.sC);
+    for (let i = 0; i + 1 < us.length; i++) {
+      const s0 = us[i], s1 = us[i + 1], n = N((s0 + s1) / 2), d = K.under;
+      const sv = (u, s) => V(red, XR.SHEET, [u, s, 0, 1], seed);
+      buf.quad(S(s0, -hw, -d), S(s0, hw, -d), S(s1, hw, -d), S(s1, -hw, -d), neg(n), sv(-hw, s0), sv(hw, s0), sv(hw, s1), sv(-hw, s1));
     }
   }
   // betonowa płyta pod całą rampą (przykrywa pad spotu), tuż nad podłożem i pod blachą dna
@@ -79,21 +95,32 @@ export function drawPipe(obj, buf) {
     face(a, top, [-sg * pipe.dirX, 0.7, -sg * pipe.dirZ]);
     face(top, b, [sg * pipe.dirX, 0.7, sg * pipe.dirZ]);
   }
-  // kratownice boczne: jeden czworokąt na stronę i ścianę rampy, rury wycina shader (p, y)
+  // kratownice wzdłuż rampy (boczne i pośrednie co frameBay): jeden czworokąt na ścianę rampy, rury wycina shader (p, y)
   const end = pipe.pC + pipe.D;
   const tv = (x, y, type, par) => V(blue, XR.TUBES, [x, y, type, par], seed);
-  for (const su of [-1, 1]) for (const sg of [-1, 1]) {
-    const u = su * (hw + 0.04), p0 = sg * pipe.pA, p1 = sg * end;
-    for (const face of [1, -1]) {
+  const bays = Math.max(1, Math.round(pipe.W / K.frameBay)), trussU = [];
+  for (let i = 0; i <= bays; i++) trussU.push(i === 0 ? -(hw + 0.04) : i === bays ? hw + 0.04 : -hw + pipe.W * i / bays);
+  for (const u of trussU) for (const sg of [-1, 1]) {
+    const su = u < 0 ? -1 : 1, p0 = sg * pipe.pA, p1 = sg * end;
+    // kratownice pośrednie mają jedno lico (na zewnątrz, do bliższego boku): z drugiej strony zasłania je bliższa kratownica
+    for (const face of Math.abs(u) > hw ? [1, -1] : [1]) {
       buf.quad(at(p0, 0, u), at(p1, 0, u), at(p1, pipe.H, u), at(p0, pipe.H, u), lat.map((v) => v * su * face),
         tv(p0, 0, 0, 0), tv(p1, 0, 0, 0), tv(p1, pipe.H, 0, 0), tv(p0, pipe.H, 0, 0));
     }
   }
-  // ramy poprzeczne: za podestem i pod copingiem
+  // ramy poprzeczne: za podestem i pod copingiem (pola co frameBay, w każdym krzyżulce)
   for (const sg of [-1, 1]) for (const p of [sg * end, sg * (pipe.pC + 0.06)]) {
     for (const face of [1, -1]) {
       buf.quad(at(p, 0, -hw), at(p, 0, hw), at(p, pipe.H, hw), at(p, pipe.H, -hw), dir.map((v) => v * sg * face),
         tv(-hw, 0, 1, pipe.W), tv(hw, 0, 1, pipe.W), tv(hw, pipe.H, 1, pipe.W), tv(-hw, pipe.H, 1, pipe.W));
+    }
+  }
+  // niska rama poprzeczna pod łukiem: podpiera blachę w połowie rozpiętości łuku
+  {
+    const a = lowFrameAt(pipe), h = lowFrameH(pipe, a);
+    for (const sg of [-1, 1]) for (const face of [1, -1]) {
+      buf.quad(at(sg * a, 0, -hw), at(sg * a, 0, hw), at(sg * a, h, hw), at(sg * a, h, -hw), dir.map((v) => v * sg * face),
+        tv(-hw, 0, 4, h), tv(hw, 0, 4, h), tv(hw, h, 4, h), tv(-hw, h, 4, h));
     }
   }
   // barierki podestów (tył i boki) i drabinka przy tylnej ramie
@@ -107,10 +134,18 @@ export function drawPipe(obj, buf) {
           tv(0, 0, 2, L), tv(L, 0, 2, L), tv(L, K.rail + 0.03, 2, L), tv(0, K.rail + 0.03, 2, L));
       }
       const pl = sg * (end + 0.07), u0 = hw - 0.25 - K.ladderW, u1 = hw - 0.25, top = pipe.H + K.rail;
-      buf.quad(at(pl, 0, u0), at(pl, 0, u1), at(pl, top, u1), at(pl, top, u0), dir.map((v) => v * sg * face),
+      if (face > 0) buf.quad(   // drabinka: jedno lico, od zewnątrz
+        at(pl, 0, u0), at(pl, 0, u1), at(pl, top, u1), at(pl, top, u0), dir.map((v) => v * sg * face),
         tv(0, 0, 3, 0), tv(K.ladderW, 0, 3, 0), tv(K.ladderW, top, 3, 0), tv(0, top, 3, 0));
     }
   }
+}
+
+// Niska rama poprzeczna: odległość od środka rampy (przy słupku kratownicy nr lowFrame) i wysokość do pasa górnego.
+export function lowFrameAt(pipe) { return pipe.pA + 0.3 + RAMP_LOOK.bay * RAMP_LOOK.lowFrame; }
+export function lowFrameH(pipe, a = lowFrameAt(pipe)) {
+  const d = Math.max(0, a - pipe.pA);
+  return Math.max(0.3, pipe.R - Math.sqrt(Math.max(0, pipe.R * pipe.R - d * d)) - 0.1);
 }
 
 // Ścianka tenisowa (obiekt `ledge` z look: 'tenniswall'): betonowa ściana z namalowaną linią siatki.
@@ -127,6 +162,61 @@ export function drawTennisWall(obj, buf) {
   }
   buf.quad(pt(-w, H, -h), pt(w, H, -h), pt(w, H, h), pt(-w, H, h), [0, 1, 0], FLAT(conc.map((q) => q * 1.08)));
 }
+
+// Ławka z lat 90. (obiekt `bench90`, wymiary BENCH90 z furniture.js): deski siedziska i oparcia z turkusowego plastiku
+// (shader PLANK), betonowe bloki końcowe o skośnym wierzchu i podpory pośrednie co przęsło. 46 trójkątów.
+export function drawBench90(obj, buf) {
+  const B = BENCH90, K = RAMP_LOOK.bench;
+  const c = Math.cos(obj.rot || 0), s = Math.sin(obj.rot || 0), [px, pz] = obj.p, y = obj.y || 0;
+  const pt = (lx, ly, lz) => [px + lx * c + lz * s, y + ly, pz - lx * s + lz * c];
+  const ax = [c, 0, -s], az = [s, 0, c], up = [0, 1, 0];
+  const len = obj.len ?? B.len, t = len / 2, in1 = t - B.end, bay = (len - B.end) / B.bays;
+  const turq = lin(K.turq), conc = lin(RAMP_LOOK.concrete), seed = (Math.abs(px * 7.3 + pz * 3.1) % 1);
+  const pv = (u, v, pw, kind) => V(turq, XR.PLANK, [u, v, pw, kind], seed);
+  const cv = (u, v) => V(conc, 14, [u, v, 0, 0], 0.23 + seed * 0.5);           // X.CONCRETE z lm-glsl.js
+  // deski siedziska: wierzch i czoło przedniej deski
+  const [x0, x1] = B.seatX, sw = (x1 - x0) / K.seatPlanks;
+  buf.quad(pt(x0, B.seat, -in1), pt(x0, B.seat, in1), pt(x1, B.seat, in1), pt(x1, B.seat, -in1), up,
+    pv(0, -in1, sw, 0), pv(0, in1, sw, 0), pv(x1 - x0, in1, sw, 0), pv(x1 - x0, -in1, sw, 0));
+  buf.quad(pt(x1, B.seat - K.plank, -in1), pt(x1, B.seat - K.plank, in1), pt(x1, B.seat, in1), pt(x1, B.seat, -in1), ax,
+    pv(0, -in1, K.plank, 1), pv(0, in1, K.plank, 1), pv(K.plank, in1, K.plank, 1), pv(K.plank, -in1, K.plank, 1));
+  // oparcie: dwie deski lekko odchylone w tył (przód, tył i wierzch)
+  const [by0, by1] = K.backY, bx0 = B.backX + K.lean / 2 + K.plank / 2, bx1 = B.backX - K.lean / 2 + K.plank / 2;
+  const bh = Math.hypot(by1 - by0, bx1 - bx0), bw = bh / K.backPlanks;
+  buf.quad(pt(bx0, by0, -in1), pt(bx0, by0, in1), pt(bx1, by1, in1), pt(bx1, by1, -in1), ax,
+    pv(0, -in1, bw, 0), pv(0, in1, bw, 0), pv(bh, in1, bw, 0), pv(bh, -in1, bw, 0));
+  buf.quad(pt(bx0 - K.plank, by0, -in1), pt(bx0 - K.plank, by0, in1), pt(bx1 - K.plank, by1, in1), pt(bx1 - K.plank, by1, -in1), neg(ax),
+    pv(0, -in1, bw, 0), pv(0, in1, bw, 0), pv(bh, in1, bw, 0), pv(bh, -in1, bw, 0));
+  buf.quad(pt(bx1 - K.plank, by1, -in1), pt(bx1 - K.plank, by1, in1), pt(bx1, by1, in1), pt(bx1, by1, -in1), up,
+    pv(0, -in1, K.plank, 1), pv(0, in1, K.plank, 1), pv(K.plank, in1, K.plank, 1), pv(K.plank, -in1, K.plank, 1));
+  // beton: prostopadłościan bez spodu; faces: które ściany rysować (x+, x−, z+, z−, góra)
+  const box = (a0, a1, h0, h1, z0, z1, faces = 'XxZzT') => {
+    if (faces.includes('X')) buf.quad(pt(a1, h0, z0), pt(a1, h0, z1), pt(a1, h1, z1), pt(a1, h1, z0), ax, cv(z0, h0), cv(z1, h0), cv(z1, h1), cv(z0, h1));
+    if (faces.includes('x')) buf.quad(pt(a0, h0, z0), pt(a0, h0, z1), pt(a0, h1, z1), pt(a0, h1, z0), neg(ax), cv(z0, h0), cv(z1, h0), cv(z1, h1), cv(z0, h1));
+    if (faces.includes('Z')) buf.quad(pt(a0, h0, z1), pt(a1, h0, z1), pt(a1, h1, z1), pt(a0, h1, z1), az, cv(a0, h0), cv(a1, h0), cv(a1, h1), cv(a0, h1));
+    if (faces.includes('z')) buf.quad(pt(a0, h0, z0), pt(a1, h0, z0), pt(a1, h1, z0), pt(a0, h1, z0), neg(az), cv(a0, h0), cv(a1, h0), cv(a1, h1), cv(a0, h1));
+    if (faces.includes('T')) buf.quad(pt(a0, h1, z0), pt(a1, h1, z0), pt(a1, h1, z1), pt(a0, h1, z1), up, cv(a0, z0), cv(a1, z0), cv(a1, z1), cv(a0, z1));
+  };
+  const [e0, e1] = B.endX, top = by1 + 0.03;
+  for (const sg of [-1, 1]) {
+    // blok końcowy: prefabrykat o skośnym wierzchu — z przodu endH (mały murek), z tyłu do wierzchu oparcia
+    const z0 = sg > 0 ? in1 : -t, z1 = sg > 0 ? t : -in1;
+    buf.quad(pt(e1, 0, z0), pt(e1, 0, z1), pt(e1, B.endH, z1), pt(e1, B.endH, z0), ax, cv(z0, 0), cv(z1, 0), cv(z1, B.endH), cv(z0, B.endH));
+    buf.quad(pt(e0, 0, z0), pt(e0, 0, z1), pt(e0, top, z1), pt(e0, top, z0), neg(ax), cv(z0, 0), cv(z1, 0), cv(z1, top), cv(z0, top));
+    for (const [z, n] of [[z0, neg(az)], [z1, az]]) {
+      buf.quad(pt(e0, 0, z), pt(e1, 0, z), pt(e1, B.endH, z), pt(e0, top, z), n, cv(e0, 0), cv(e1, 0), cv(e1, B.endH), cv(e0, top));
+    }
+    const sl = Math.hypot(e1 - e0, top - B.endH), ny = (e1 - e0) / sl, nx = (top - B.endH) / sl;
+    buf.quad(pt(e0, top, z0), pt(e1, B.endH, z0), pt(e1, B.endH, z1), pt(e0, top, z1), [ax[0] * nx, ny, ax[2] * nx], cv(0, z0), cv(sl, z0), cv(sl, z1), cv(0, z1));
+  }
+  for (let i = 1; i < B.bays; i++) {
+    // podpora pośrednia: blok pod siedziskiem (przód, tył, boki); deski oparcia niosą bloki końcowe
+    const zc = -(len - B.end) / 2 + bay * i, z0 = zc - K.post / 2, z1 = zc + K.post / 2;
+    box(e0 + 0.04, x1 - 0.05, 0, B.seat - K.plank, z0, z1, 'XxZz');
+  }
+}
+// Rozstaw podpór ławki (m) dla długości len: łby śrub w shaderze desek wypadają nad podporami.
+export const bench90Bay = (len = BENCH90.len) => (len - BENCH90.end) / BENCH90.bays;
 
 // Boisko do piłki ręcznej: opis { c: [x, z], rot, w, l } (metry mapy; długość wzdłuż lokalnego z).
 function courtFrame(ct) {
@@ -179,10 +269,11 @@ vec3 sesjaRampLook(vec3 base, vec4 b, vec3 k, float mpp) {
       return mix(c, R_BLUE * 0.75, rib * sesjaFade(mpp / 0.2));
     }
     // arkusze 1,6 × 1,25 m; lakier łuszczy się w linii jazdy i przy łączeniach, spod niego blacha i zacieki rdzy
-    vec2 f = abs(fract(vec2(u / 1.6 + 0.5, s / 1.25)) - 0.5) * vec2(1.6, 1.25);
+    vec2 f = abs(fract(vec2(u / 1.6, s / 1.25)) - 0.5) * vec2(1.6, 1.25);
     float jx = 0.8 - f.x, jy = 0.625 - f.y, joint = min(jx, jy);
     float wear = 0.5 * sesjaNoise(vec2(u * 1.7, s * 0.6) + seed * 13.0) + 0.3 * sesjaNoise(vec2(u * 5.1, s * 2.3) + 3.0) + 0.2 * sesjaNoise(vec2(u, s) * 15.0);
-    wear += 0.16 * exp(-u * u * 1.6) + 0.14 * (1.0 - smoothstep(0.0, 0.14, joint));
+    float ul = mod(u + ${f2(K.frameBay / 2)}, ${f2(K.frameBay)}) - ${f2(K.frameBay / 2)};          // linie jazdy co ${f2(K.frameBay)} m szerokości
+    wear += 0.16 * exp(-ul * ul * 1.6) + 0.14 * (1.0 - smoothstep(0.0, 0.14, joint));
     float chip = smoothstep(0.55, 0.59 + mpp * 2.0, wear);
     vec3 paint = base * (0.78 + 0.3 * sesjaNoise(vec2(u * 0.7, s * 0.31) + seed * 5.0)) * (0.92 + 0.12 * sesjaNoise(vec2(u * 38.0, s * 3.0)));
     float streak = smoothstep(0.5, 0.82, sesjaNoise(vec2(u * 3.1 + seed, s * 0.42)));
@@ -213,12 +304,21 @@ vec3 sesjaRampLook(vec3 base, vec4 b, vec3 k, float mpp) {
       m = min(m, abs(y - mix(0.1, top1, t)) / sqrt(1.0 + sl * sl));
       if (y < 0.07 && post < 0.2) return R_CONC * (0.8 + 0.25 * sesjaNoise(vec2(b.x * 7.0, y * 30.0)));    // stopy na betonowych bloczkach
     } else if (type < 1.5) {
-      // rama poprzeczna: słupki na brzegach, trzy rygle, dwa pola z krzyżulcami
-      float u = b.x, y = b.y, w = b.w, hh = ${f2(D.h)} * 0.5;
+      // rama poprzeczna: słupki co pole (${f2(K.frameBay)} m), trzy rygle, w każdym polu dwa piętra krzyżulców
+      float y = b.y, wAll = b.w, hh = ${f2(D.h)} * 0.5;
+      float w = wAll / max(1.0, floor(wAll / ${f2(K.frameBay)} + 0.5)), u = mod(b.x + wAll * 0.5, w) - w * 0.5;
       m = min(w * 0.5 - abs(u), min(abs(y - 0.1), min(abs(y - hh), abs(y - (2.0 * hh - 0.1)))));
       float yy = mod(y, hh), sl = hh / w;
       m = min(m, min(abs(yy - (u / w + 0.5) * hh), abs(yy - (0.5 - u / w) * hh)) / sqrt(1.0 + sl * sl));
-      if (y < 0.07 && w * 0.5 - abs(u) < 0.2) return R_CONC * (0.8 + 0.25 * sesjaNoise(vec2(u * 7.0, y * 30.0)));
+      if (y < 0.07 && w * 0.5 - abs(u) < 0.2) return R_CONC * (0.8 + 0.25 * sesjaNoise(vec2(b.x * 7.0, y * 30.0)));
+    } else if (type > 3.5) {
+      // niska rama poprzeczna pod łukiem: słupki co pole, pas dolny i górny, w każdym polu krzyżulce
+      float y = b.y, hh = b.w, wAll = ${f2(D.w)};
+      float w = wAll / max(1.0, floor(wAll / ${f2(K.frameBay)} + 0.5)), u = mod(b.x + wAll * 0.5, w) - w * 0.5;
+      m = min(w * 0.5 - abs(u), min(abs(y - 0.1), abs(y - (hh - 0.04))));
+      float sl = hh / w;
+      m = min(m, min(abs(y - (u / w + 0.5) * hh), abs(y - (0.5 - u / w) * hh)) / sqrt(1.0 + sl * sl));
+      if (y < 0.07 && w * 0.5 - abs(u) < 0.2) return R_CONC * (0.8 + 0.25 * sesjaNoise(vec2(b.x * 7.0, y * 30.0)));
     } else if (type < 2.5) {
       // barierka z rur: pochwyt, przeciąg w połowie, słupki
       float u = b.x, v = b.y, len = b.w, bay = len / max(1.0, floor(len / 1.3 + 0.5));
@@ -258,6 +358,25 @@ vec3 sesjaRampLook(vec3 base, vec4 b, vec3 k, float mpp) {
       c *= 1.0 - 0.1 * step(0.6, sesjaH21(id + 1.3)) * (1.0 - smoothstep(0.05, 0.09, d)) * step(${f2(K.wall.net)}, v) * sesjaFade(mpp / 0.05);
     }
     return v > H - 0.05 ? c * 1.1 : c;
+  }
+  if (mode > 23.5) {
+    // deski z plastiku z recyklingu: wypłowiały turkus, drobne cętki przemiału, zaokrąglone krawędzie, łby śrub nad podporami
+    float u = b.x, v = b.y, pw = b.z;
+    float id = floor(u / pw), pu = u - id * pw, edge = min(pu, pw - pu);
+    vec3 c = base * (0.86 + 0.16 * sesjaH21(vec2(id + 3.0, seed * 57.0)));
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * 1.25, 0.16 + 0.2 * sesjaNoise(vec2(v * 0.7 + id * 5.0, u * 3.0) + seed * 11.0));   // wypłowienie od słońca
+    float nearK = sesjaFade(mpp / 0.02);
+    c *= 1.0 + 0.1 * nearK * (sesjaH21(floor(vec2(u, v) * 260.0)) - 0.5);                        // cętki przemiału
+    c *= 0.93 + 0.07 * sesjaNoise(vec2(v * 9.0, u * 40.0));                                       // smugi z formy
+    if (b.w < 0.5) {
+      if (edge < ${f2(K.bench.gap / 2)} && sesjaFade(mpp / 0.03) > 0.5) discard;                 // szczelina między deskami
+      c *= 0.72 + 0.28 * smoothstep(${f2(K.bench.gap / 2)}, 0.022 + mpp, edge);                  // zaokrąglona krawędź
+      float bay = ${f2(bench90Bay())}, vb = abs(mod(v, bay) - bay * 0.5);
+      float bolt = length(vec2(vb, pu - pw * 0.5));
+      c = mix(c, R_STEEL * 0.9, nearK * (1.0 - smoothstep(0.011, 0.014 + mpp, bolt)));
+      c *= 1.0 - 0.3 * nearK * (1.0 - smoothstep(0.014, 0.02 + mpp, bolt)) * step(0.014, bolt);
+    } else c *= 0.82;
+    return c;
   }
   // bramka do ręcznej: słupki i poprzeczka 8 cm w biało-czerwone pasy co 20 cm, wnętrze wycięte
   float u = b.x, v = b.y, w = b.z, h = b.w;

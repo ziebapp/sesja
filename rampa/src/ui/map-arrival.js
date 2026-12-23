@@ -3,6 +3,7 @@
 // Miejsce przed przeszkodą: wolny, twardy punkt 6–10 m przed nią na jej naturalnej linii najazdu,
 // przodem do przeszkody. Gdy takiego nie ma: dowolny wolny punkt 6–10 m od obrysu, na końcu najbliższy wolny.
 import { collisionShapesFor, MOVABLE } from '../map/furniture.js';
+import { isPipe } from '../physics/ramp-shape.js';
 import { inDomain } from '../map/zones.js';
 import { Surface } from '../vehicles/params.js';
 
@@ -203,7 +204,7 @@ export function approachLines(obj) {
   const beside = [hw + ARRIVE.side, -(hw + ARRIVE.side), 0];
   const withLat = (lines, lat) => lines.map(l => ({ ...l, lat }));
   switch (obj.cls) {
-    case 'ledge': case 'rail': case 'picnic':
+    case 'ledge': case 'rail': case 'picnic': case 'bench90':
       return { fixed: false, lines: withLat([lo, hi], beside) };
     case 'bench':          // przód siedziska to lokalne +x
       return { fixed: false, lines: withLat([lo, hi], [hw + ARRIVE.side, -(hw + ARRIVE.side), 0]) };
@@ -218,7 +219,7 @@ export function approachLines(obj) {
       return { fixed: true, lines: withLat([lo], wide) };
     case 'funbox':                                    // najazdy z obu końców
       return { fixed: false, lines: withLat([lo, hi], wide) };
-    case 'miniramp':                                  // wjazd na płaskie dno z otwartego boku, łuki po obu stronach
+    case 'miniramp':                                  // wjazd na płaskie dno z otwartego boku, łuki po obu stronach (rampę ze wzoru obsługuje pipeArrival)
       return { fixed: false, lines: withLat([{ at: [x0, mz], dir: [1, 0] }, { at: [x1, mz], dir: [-1, 0] }], wide) };
     default:
       return { fixed: false, lines: withLat([lo, hi], wide) };
@@ -267,11 +268,20 @@ function pathOk(index, x, z, tx, tz, skipId, groundY) {
   return true;
 }
 
+// Rampa ze wzoru (halfpipe): rider staje na płaskim dnie, ćwierć długości dna przed środkiem, TWARZĄ DO ŚCIANY —
+// nigdy w poprzek rampy (jazda po rampie i kamera z boku zaczynają od razu we właściwym układzie).
+export function pipeArrival(obj) {
+  const back = (obj.flat || 0) / 4;
+  const [x, z] = toWorld(obj, 0, -back), [ax, az] = toWorld(obj, 0, (obj.flat || 0) / 2 + (obj.r || 0));
+  return { x, z, yaw: yawTo(x, z, ax, az), aim: [ax, az], ground: 'hard', pass: 1 };
+}
+
 // Miejsce dla ridera przed obiektem: { x, z, yaw, aim: [x, z], ground: 'hard' | 'soft', pass }.
 // pass 1: linia najazdu z wolnym dojazdem; 2: linia najazdu; 3: dowolna strona obrysu; 4: najbliższy wolny punkt.
 // null: w zasięgu nie ma gdzie stanąć.
 export function arrivalPose(index, obj, { groundY = null } = {}) {
   if (!obj || !obj.p) return null;
+  if (isPipe(obj)) return pipeArrival(obj);
   const { fixed, lines } = approachLines(obj);
   const cands = lines.map((l) => {
     const list = [];
