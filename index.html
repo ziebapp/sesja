@@ -1,21 +1,109 @@
 <!doctype html>
 <html lang="pl">
-<head><script>window.__wersja='w74c17838'</script><script src="akt.js"></script><base href="./r/w74c17838/"><meta name="robots" content="noindex,nofollow">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>66300sport</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css">
-<script type="importmap">{"imports":{
-"three":"./vendor/three/build/three.module.js",
-"three/addons/":"./vendor/three/examples/jsm/",
-"three-mesh-bvh":"./vendor/three-mesh-bvh/build/index.module.js",
-"peerjs":"./vendor/peerjs/peerjs.min.js"}}</script>
+<meta name="robots" content="noindex,nofollow">
+<script>(function(){var q=new URLSearchParams(location.search);if(q.has('pokoj')||q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
+<base href="r/wd8256d75/">
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="icon" type="image/png" href="../../ikona-32.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="66300">
+<meta name="theme-color" content="#0b0c0e">
+<title>66300</title>
+<link rel="stylesheet" href="styl.css">
+<script src="tryb.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
-<canvas id="view"></canvas>
-<div id="ui"></div>
-<audio id="music" preload="auto" playsinline></audio>
-<script type="module" src="src/main.js"></script>
-<div style="position:fixed;left:8px;bottom:4px;font:600 10px system-ui,sans-serif;color:rgba(255,248,236,.55);pointer-events:none;z-index:9">wersja 24</div></body>
+<canvas id="obraz"></canvas>
+<div id="woda"></div>
+<div id="hud" hidden>
+  <div id="predkosc"><b>0</b><span>km/h</span></div>
+  <div id="trik"></div>
+  <div id="linia"></div>
+  <div id="balans" hidden><i></i></div>
+  <div id="runda" hidden><b></b><span></span></div>
+  <div id="wiadomosc"></div>
+  <div id="ziomek" hidden><b></b><span></span></div>
+  <div id="dymek" hidden></div>
+  <div id="wielki" hidden></div>
+  <div id="podWielki" hidden></div>
+  <div id="licznikProb" hidden></div>
+  <div id="kolana" hidden>↓ ugnij kolana</div>
+  <div id="przechyl" hidden><u></u><i></i><b id="podmuchL">←</b><b id="podmuchP">→</b></div>
+  <div id="drzwi" hidden><kbd>Enter</kbd> wejdź na zaplecze restauracji: przetrwaj do świtu</div>
+  <canvas id="mapka" width="320" height="320"></canvas>
+  <div id="stopka"></div>
+</div>
+<div id="klawisze" hidden>
+  <p><kbd>↑</kbd> odpychanie <kbd>↓</kbd> hamulec <kbd>←</kbd><kbd>→</kbd> skręt</p>
+  <p><kbd>Spacja</kbd> lub <kbd>D</kbd> skok <kbd>F</kbd> flip <kbd>G</kbd> chwyt <kbd>S</kbd> grind <kbd>Q</kbd><kbd>E</kbd> obrót</p>
+  <p><kbd>R</kbd> wróć tu <kbd>⌫</kbd> na start <kbd>T</kbd> znacznik <kbd>B</kbd> deszcz kul</p>
+  <p id="skroty"><kbd>1</kbd> Rynek <kbd>2</kbd> napis <kbd>3</kbd> fontanna <kbd>4</kbd> zjazd <kbd>5</kbd> przeszkody <kbd>6</kbd> wallride <kbd>7</kbd> blok 15 <kbd>8</kbd> całe miasto</p>
+  <p><kbd>E</kbd> zejdź z deski albo na nią wskocz, <kbd>V</kbd> to samo w locie; pieszo <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> i mysz</p>
+  <p>Wallride: jedź pod kątem do ściany i skocz. Slajd: <kbd>S</kbd> przy każdej krawędzi</p>
+  <p><kbd>C</kbd> kamera <kbd>M</kbd> muzyka <kbd>Z</kbd> ludzie i auta <kbd>Esc</kbd> pauza i strojenie <kbd>H</kbd> schowaj to</p>
+</div>
+<div id="menu">
+  <div class="okno">
+    <h1>66300 <small>wersja świąteczna</small></h1>
+    <p id="stan">Wczytuję miasto…</p>
+    <form id="wejscie" hidden>
+      <label>Twój nick <input id="nick" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="np. Kuba"></label>
+      <fieldset><legend>Kolor bluzy</legend><div id="kolory"></div></fieldset>
+      <label class="tylko-przed">Kod pokoju <input id="kod" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"></label>
+      <button id="dolacz" class="duzy tylko-przed" disabled>Wejdź do gry</button>
+    </form>
+    <button id="graj" class="duzy" hidden>Graj</button>
+    <button id="otworzRazem" disabled>Razem: wkrótce</button>
+    <section id="zapros" hidden>
+      <div id="qr"></div>
+      <div>
+        <h2>Zaproś ekipę</h2>
+        <p class="opis">Telefon albo komputer musi być w tej samej sieci Wi-Fi. Zeskanuj kod aparatem albo wyślij link.</p>
+        <input id="link" readonly aria-label="Link do gry"><p>Kod pokoju: <b id="kodPokoju"></b> <span id="ilu"></span></p>
+        <div class="rzad"><button id="kopiujLink">Kopiuj link</button><button id="wejdzRazem" hidden>Wejdź do wspólnej gry</button><button id="zamknijRazem" hidden>Zakończ wspólną grę</button></div>
+      </div>
+    </section>
+    <div id="ustawienia" hidden>
+      <div class="kol">
+        <h2>Dokąd</h2>
+        <div id="miejsca"></div>
+        <h2>Pad</h2>
+        <p class="opis">Lewa gałka skręt, RT odpychanie, LT hamulec, A skok, X flip, B chwyt, Y grind, LB i RB obrót, krzyżak w górę znacznik, w dół powrót, Back na start, Start pauza. Wciśnięta prawa gałka: zejście z deski i wejście; pieszo lewa gałka bieg, prawa patrzenie, A skok, B kucnięcie.</p>
+        <div class="tp"><h2>Palcami</h2><p class="opis">Gałka po lewej: w górę odpychanie, w dół hamulec, na boki skręt, w locie obrót. Skok przytrzymaj i puść. Flip, Chwyt i Grind działają jak na padzie. ↺ wraca w dobre miejsce, „Zejdź” to zejście z deski, „Deska” powrót na nią, ≡ to pauza i menu.</p></div>
+        <h2>Wskazówki</h2>
+        <p class="opis">Pompowanie: przytrzymaj skok w dołku, puść na dnie. Krawężnik: trzeba go przeskoczyć. Manual: szybko <span class="tk">↓ ↑</span><span class="tp">gałka w dół i w górę</span>. Fontanna: wjedź rozpędzony, deska sama zmieni się w skimboard.</p>
+        <p class="opis">Wallride: podjedź do ściany pod kątem do 60° i skocz tuż przed nią. Skok na ścianie odbija od niej. Slajd: każda krawędź łapie po skoku, a niska także z jazdy obok, gdy wciśniesz grind. Gleba o ścianę jest tylko przy szybkim uderzeniu prawie na wprost, od 60° do 90°.</p>
+        <p class="opis">Rampa na stadionie jedzie sama. Lewo i prawo to ściany na ekranie, góra i dół prowadzą w poprzek. Skok trzymaj w drodze pod górę i puść przy krawędzi: wylot. Bez skoku: stall albo grind po rurze.</p>
+        <p class="opis">Ziomek przy rampie chce się przejechać. Nie chcesz pożyczać, to odjedź. Gdy zabierze deskę, goń go pieszo: na prostej jest szybszy, więc ścinaj zakręty i łap go, gdy się wywróci.</p>
+        <p class="opis">Kosiarki na stadionie <span class="tk">(w menu klawisz K): stań obok, E i Enter.</span><span class="tp">(w menu na dole listy): stań obok, dotknij „Wsiądź” i „Start”.</span> Trzy okrążenia między pachołkami. Wygrywa suma punktów, nie samo miejsce: 100, 80, 65, 50 i dalej coraz mniej za kolejność na mecie oraz 1 za każde 10 m² skoszonej trawy. Trawa liczy się tylko raz, a równy pas świeżej trawy daje doładowanie. <span class="tk">Spacja</span><span class="tp">Przycisk Nóż</span> podnosi nóż: szybciej, ale bez punktów za trawę. Omijaj kopce kreta. <span class="tk">W trakcie wyścigu E i skróty pytają, zanim go przerwą.</span><span class="tp">„Wysiądź” w trakcie wyścigu trzeba dotknąć dwa razy.</span></p>
+        <p class="opis"><span class="tk">Restauracja: wejdź do baru i wciśnij Enter. Za zapleczem czeka przetrwanie do świtu.</span><span class="tp">Restauracja: wejdź do baru i dotknij „Przetrwaj do świtu”. Trzymaj telefon poziomo.</span> Przetrwanie jest na razie solo, także gdy gracie razem.</p>
+        <p class="opis">Ludzie schodzą z drogi, samochody hamują, ale nie zawsze zdążą: zderzenie to gleba. <span class="tk">Z wyłącza ludzi, zwierzęta i samochody.</span><span class="tp"></span></p>
+      </div>
+      <div class="kol">
+        <div id="mural"><h2>Nick na mural</h2><input type="text" id="nickMural" aria-label="Nick na mural" maxlength="14" autocomplete="off" spellcheck="false"></div>
+        <h2>Strojenie</h2>
+        <div id="suwaki"></div>
+        <div class="rzad"><button id="kopiuj">Kopiuj ustawienia</button><button id="domyslne">Domyślne</button></div>
+        <label class="rzad"><input type="checkbox" id="lekko"> Lekki obraz (telefon, słabszy komputer)</label>
+        <label class="rzad"><input type="checkbox" id="muzyka"> Muzyka</label>
+        <label class="rzad"><input type="checkbox" id="odglosy" checked> Odgłosy miasta i silniki</label>
+        <p id="pomiar" class="opis"></p>
+      </div>
+    </div>
+    <p id="uwagi"></p>
+    <details id="autorzy"><summary>Autorzy i licencje</summary><p class="opis"></p></details>
+    <p id="nrWersji">wersja 25 · <a href="../../stara/">poprzednia gra</a></p>
+  </div>
+</div>
+<audio id="nuta" src="muzyka.m4a" loop preload="none"></audio>
+<script type="module" src="wejscie.js"></script>
+<script src="start.js"></script>
+</body>
 </html>
