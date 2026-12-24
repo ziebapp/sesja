@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
-<script>(function(){var q=new URLSearchParams(location.search);if(q.has('pokoj')||q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
-<base href="r/wdab6722b/">
+<script>(function(){var q=new URLSearchParams(location.search);if(q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
+<base href="r/wf557bd4d/">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../../ikona-32.png">
@@ -79,10 +79,25 @@
     <h2 id="e-tytul"></h2>
     <div id="miejsca"></div>
     <section class="ek" data-ek="razem" data-tytul="Razem">
-      <p class="haslo">Wspólna jazda już wkrótce.</p>
+      <p class="haslo">Jedno miasto dla całej ekipy.</p>
       <p class="ilu-gra"><i class="licznik" data-licznik hidden></i><span>teraz w mieście</span></p>
-      <p class="uwaga">Jeszcze nie działa. Na razie jeździsz tu solo: całe miasto i wszystkie misje.</p>
-      <p>Gdy ruszy, wejdziesz prosto z tego menu i spotkasz w mieście wszystkich, którzy akurat grają. Gra sama się zaktualizuje, nic nie trzeba instalować.</p>
+      <p id="razemStan" role="status" hidden></p>
+      <form id="wejscie">
+        <label class="pole"><span>Twój nick</span><input id="nick" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
+        <fieldset><legend>Kolor bluzy</legend><div id="kolory"></div></fieldset>
+        <span id="poleKodu" hidden><input id="kod" type="hidden"></span>
+        <button id="dolacz" class="glowny tylko-przed" disabled>Wejdź do miasta</button>
+      </form>
+      <div id="zapros" hidden>
+        <div>
+          <h3>Zaproś znajomych</h3>
+          <p>Kto otworzy ten link, spotka Cię w mieście. Mieści się 12 osób.</p>
+          <input id="link" readonly aria-label="Link do gry"><p id="ilu"></p>
+          <div class="rzad"><button id="kopiujLink" class="glowny" type="button">Zaproś</button></div>
+        </div>
+      </div>
+      <button id="wyjdzRazem" type="button" hidden>Jeźdź solo</button>
+      <p id="razemOpis">Każdy ma swoje misje i rekordy. Telefony odnajdują się przez publiczny serwer PeerJS, a jazdę, nicki i czat rozsyła reszcie telefon osoby, która gra najdłużej. Na czacie nie podawaj haseł ani danych.</p>
     </section>
     <section class="ek" data-ek="ustawienia" data-tytul="Ustawienia" id="ustawienia">
       <div class="kol">
@@ -90,10 +105,10 @@
         <h3>Dźwięk i obraz</h3>
         <label class="przel"><input type="checkbox" id="muzyka"><span>Muzyka</span></label>
         <label class="przel"><input type="checkbox" id="odglosy" checked><span>Odgłosy miasta i silniki</span></label>
-        <label class="przel"><input type="checkbox" id="lekko"><span>Lekki obraz, płynniej na telefonie</span></label>
+        <fieldset class="wybor" id="obrazJak"><legend>Obraz</legend><label><input type="radio" name="obraz" value="auto"><span>Auto</span></label><label><input type="radio" name="obraz" value="lzejszy"><span>Lżejszy</span></label><label><input type="radio" name="obraz" value="najlepszy"><span>Najlepszy</span></label></fieldset>
         <div class="rzad"><button type="button" data-do="wskazowki">Wskazówki</button><button type="button" data-do="strojenie">Strojenie jazdy</button></div>
         <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
-        <p id="nrWersji" class="drobne">Wersja 27 · <a href="../../stara/">poprzednia gra</a></p>
+        <p id="nrWersji" class="drobne">Wersja 28 · <a href="../../stara/">poprzednia gra</a></p>
       </div>
       <div class="kol" id="ster"></div>
     </section>
