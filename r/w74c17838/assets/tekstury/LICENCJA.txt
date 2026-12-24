@@ -1,0 +1,7 @@
+asfalt.jpg, plyty.jpg, trawa.jpg
+  Źródło: Fab (fab.com) — Quixel Megascans: asphalt_road, concrete_slab_pavement, lawn_grass (albedo 1024 px, kafel 2 m).
+  Licencja: Fab Standard License (https://www.fab.com/eula); pobrane 23.12.2026 na konto właściciela projektu.
+  Pliki są utworami zależnymi (przeskalowane i przepakowane tekstury) przygotowanymi do użycia w tej grze.
+  Nie wolno ich rozpowszechniać jako samodzielnych zasobów.
+
+Pozostałe pliki w tym folderze: własne (tools/tekstury.mjs).
