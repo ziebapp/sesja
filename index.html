@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
 <script>(function(){var q=new URLSearchParams(location.search);if(q.has('pokoj')||q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
-<base href="r/wd73af0dc/">
+<base href="r/wdab6722b/">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../../ikona-32.png">
@@ -15,12 +15,30 @@
 <meta name="apple-mobile-web-app-title" content="66300">
 <meta name="theme-color" content="#0b0c0e">
 <title>66300</title>
+<link rel="preload" as="image" href="tekstury/tag-66300.webp" fetchpriority="high">
+<style>
+#wczyt{position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:36px;background:#0b0b0c;transition:opacity .35s ease-out}
+#wczyt.koniec{opacity:0;pointer-events:none}
+#wczyt canvas{display:block;width:min(74vw,440px,96vh);aspect-ratio:658/328}
+#wczyt .tor{position:relative;width:min(74vw,440px,96vh);height:44px;overflow:hidden}
+#wczyt .pas{position:absolute;left:0;right:22px;bottom:0;height:12px;background:#ffe100;transform:translateX(-100%)}
+#wczyt .poz{position:absolute;left:0;right:44px;bottom:0;height:44px;transform:translateX(0)}
+#wczyt .pas,#wczyt .poz{transition:transform 3s cubic-bezier(.12,.62,.25,1);will-change:transform}
+#wczyt svg{display:block;width:44px;height:44px;animation:toczy .62s linear infinite}
+@keyframes toczy{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#wczyt svg{animation:none}#wczyt,#wczyt .pas,#wczyt .poz{transition-duration:.01s}}
+</style>
+</head>
+<body>
+<div id="wczyt" role="progressbar" aria-label="Wczytuję grę" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<canvas width="658" height="328"></canvas>
+<div class="tor"><div class="pas"></div><div class="poz"><svg viewBox="-22 -22 44 44" aria-hidden="true"><circle r="22" fill="#f4f1e6"/><path d="M0-19a19 19 0 0 1 16.5 9.5L12-7A14 14 0 0 0 0-14z" fill="#e0101a"/><path d="M0 19a19 19 0 0 1-16.5-9.5L-12 7A14 14 0 0 0 0 14z" fill="#e0101a"/><circle r="10" fill="#c3c8cd"/><circle r="6.5" fill="#1d1e20"/><g fill="#c3c8cd"><circle cy="-4.6" r="1.5"/><circle cx="4.4" cy="-1.4" r="1.5"/><circle cx="2.7" cy="3.7" r="1.5"/><circle cx="-2.7" cy="3.7" r="1.5"/><circle cx="-4.4" cy="-1.4" r="1.5"/></g><circle r="2.4" fill="#ffe100"/></svg></div></div>
+</div>
+<script src="wczyt.js"></script>
 <link rel="stylesheet" href="styl.css">
 <link rel="stylesheet" href="menu.css">
 <script src="tryb.js"></script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
-</head>
-<body>
 <canvas id="obraz"></canvas>
 <div id="woda"></div>
 <div id="hud" hidden>
@@ -75,7 +93,7 @@
         <label class="przel"><input type="checkbox" id="lekko"><span>Lekki obraz, płynniej na telefonie</span></label>
         <div class="rzad"><button type="button" data-do="wskazowki">Wskazówki</button><button type="button" data-do="strojenie">Strojenie jazdy</button></div>
         <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
-        <p id="nrWersji" class="drobne">Wersja 26 · <a href="../../stara/">poprzednia gra</a></p>
+        <p id="nrWersji" class="drobne">Wersja 27 · <a href="../../stara/">poprzednia gra</a></p>
       </div>
       <div class="kol" id="ster"></div>
     </section>
