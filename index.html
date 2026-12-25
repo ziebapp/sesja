@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex,nofollow">
 <script>(function(){var q=new URLSearchParams(location.search);if(q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
-<base href="r/wf518bff9/">
+<base href="r/w3d7bdf64/">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../../ikona-32.png">
@@ -59,6 +59,7 @@
   <div id="drzwi" hidden><kbd>Enter</kbd> wejdź na zaplecze restauracji: przetrwaj do świtu</div>
   <canvas id="mapka" width="320" height="320"></canvas>
   <div id="stopka"></div>
+  <div id="radio"></div>
 </div>
 <div id="klawisze" hidden>
   <p><kbd>↑</kbd> odpychanie <kbd>↓</kbd> hamulec <kbd>←</kbd><kbd>→</kbd> skręt <kbd>Spacja</kbd> skok</p>
@@ -106,11 +107,12 @@
         <h3>Dźwięk i obraz</h3>
         <label class="przel"><input type="checkbox" id="muzyka"><span>Muzyka</span></label>
         <label class="pole"><span>Utwór</span><select id="utwor"></select></label>
+        <div class="rzad" id="radioRzad" hidden><button type="button" id="radioDalej">Następny</button><span id="radioCo" role="status"></span></div>
         <label class="przel"><input type="checkbox" id="odglosy" checked><span>Odgłosy miasta i silniki</span></label>
         <fieldset class="wybor" id="obrazJak"><legend>Obraz</legend><label><input type="radio" name="obraz" value="auto"><span>Auto</span></label><label><input type="radio" name="obraz" value="lzejszy"><span>Lżejszy</span></label><label><input type="radio" name="obraz" value="najlepszy"><span>Najlepszy</span></label></fieldset>
         <div class="rzad"><button type="button" data-do="wskazowki">Wskazówki</button><button type="button" data-do="strojenie">Strojenie jazdy</button></div>
         <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
-        <p id="nrWersji" class="drobne">Wersja 33 · <a href="../../stara/">poprzednia gra</a></p>
+        <p id="nrWersji" class="drobne">Wersja 34 · <a href="../../stara/">poprzednia gra</a></p>
       </div>
       <div class="kol" id="ster"></div>
     </section>
