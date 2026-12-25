@@ -1,0 +1,16 @@
+
+@font-face{font-family:Taki;src:url(taki-bold.woff) format("woff");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Sora;src:url(sora-regular.woff) format("woff");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Sora;src:url(sora-semibold.woff) format("woff");font-weight:600;font-style:normal;font-display:swap}
+:root{
+  --kroj-tytul:Taki,"Arial Black",Arial,sans-serif;      
+  --kroj:Sora,Arial,sans-serif;                          
+  --tusz:#0b0c0e; --tusz-2:rgba(11,12,14,.66); --linia:rgba(11,12,14,.16); --papier:#fff;
+  --akcent:#f8e59b; --guzik:rgba(255,255,255,.72);       
+  --zielen:#81ca95; --blekit:#57a3f7; --koral:#d96364; --roz:#edb6d1; --fiolet:#cca5ee;      
+  --szklo:rgba(232,231,226,.72); --szklo-gra:rgba(250,249,245,.8); --szklo-pelne:rgba(224,223,218,.96);      
+  --rozmycie:blur(18px) brightness(1.3) saturate(1.25); --rozmycie-gra:blur(12px) brightness(1.3);
+  --hud:rgba(16,20,24,.26); --hud-wl:rgba(16,20,24,.42); --hud-linia:rgba(255,255,255,.78); --rozmycie-hud:blur(8px); --t-hud:10px; --hud-swiatlo:.16em;      
+  --rog:14px; --rog-duzy:20px; --margines:28px; --odstep:clamp(26px,5vh,44px); --szpara:8px;      
+  --t-graj:54px; --t-ekran:34px; --t-pole:22px; --t-tekst:15px; --t-przycisk:14px; --t-maly:13px; --t-podpis:12.5px;
+}

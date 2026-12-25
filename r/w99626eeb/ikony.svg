@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-menu" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1 4h22v5H1zM1 15h22v5H1z"/></symbol>
+<symbol id="i-wroc" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1 8.5 10 1v5h5.5a7.75 7.75 0 0 1 0 15.5H5v-5h10.5a2.75 2.75 0 0 0 0-5.5H10v5z"/></symbol>
+<symbol id="i-zamknij" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4.8 1.6 12 8.8l7.2-7.2 3.2 3.2-7.2 7.2 7.2 7.2-3.2 3.2-7.2-7.2-7.2 7.2-3.2-3.2L8.8 12 1.6 4.8z"/></symbol>
+<symbol id="i-nutka" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8 2l13-1v5l-9 1v11a5 4.5 0 1 1-4-4.4z"/></symbol>
+<symbol id="i-nutka-nie" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8 2L21 1L21 6L12 7L12 8.1L8 4.1zM12 15.9L12 18L11.9 18.9L11.6 19.8L11.1 20.6L10.4 21.3L9.6 21.8L8.7 22.2L7.7 22.5L6.7 22.5L5.6 22.3L4.7 22L3.8 21.5L3.1 20.8L2.6 20.1L2.2 19.2L2 18.3L2 17.4L2.3 16.5L2.7 15.6L3.4 14.9L4.1 14.3L5 13.9L6 13.6L7 13.5L8 13.6L8 11.9zM3.6 1.2 22.8 20.4l-2.4 2.4L1.2 3.6z"/></symbol>
+<symbol id="i-glosnik" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 8h5l7-6v20l-7-6H2zM17 7h3v10h-3z"/></symbol>
+<symbol id="i-glosnik-nie" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.6 5.7L14 2L14 10.1zM2 8L4.1 8L14 17.9L14 22L7 16L2 16zM17 7L20 7L20 16.1L17 13.1zM3.6 1.2 22.8 20.4l-2.4 2.4L1.2 3.6z"/></symbol>
+<symbol id="i-czat" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1 3h22v14.5H12.5L6 23v-5.5H1z"/></symbol>
+<symbol id="i-kamera" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1 5h14.5v14H1zM17.5 10.5 23 6v12l-5.5-4.5z"/></symbol>
+<symbol id="i-mapka" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1a8.5 8.5 0 0 1 8.5 8.5C20.5 15.5 12 23 12 23S3.5 15.5 3.5 9.5A8.5 8.5 0 0 1 12 1zm0 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></symbol>
+<symbol id="i-aparat" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.5 3h7l2 3H23v15H1V6h5.5zM12 8.2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 6H7a6 6 0 0 0 0 12h3v-4H7a2 2 0 0 1 0-4h3zM14 6h3a6 6 0 0 1 0 12h-3v-4h3a2 2 0 0 0 0-4h-3zM8 10.3h8v3.4H8z"/></symbol>
+<symbol id="i-czolowka" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 4.5h5.5a7.5 7.5 0 0 1 0 15H2zM18 10h5.5v4H18zM16.3 5.6l4.2-3.4 2.4 3-4.2 3.4zM16.3 18.4l4.2 3.4 2.4-3-4.2-3.4z"/></symbol>
+<symbol id="i-zyroskop" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.6 2.5 18 5.6 14.4 21.5 6 18.4zM1.5 8.5l3 .8a9 9 0 0 0 0 5.4l-3 .8a12 12 0 0 1 0-7zM22.5 8.5l-3 .8a9 9 0 0 1 0 5.4l3 .8a12 12 0 0 0 0-7z"/></symbol>
+</svg>
