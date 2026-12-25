@@ -1,0 +1,1 @@
+export function szklo(){let t=!1,e=!1,o=0,n=0;const s=()=>document.body.classList.toggle("bez-szkla",t||e);return{stopien(e){t=e<3,s()},klatka(l,c){!c||t||e||document.hidden||l>400?o=n=0:(n+=l,++o<40||(n/o>40&&(e=!0,s()),o=n=0))},jest:()=>!(t||e)}}

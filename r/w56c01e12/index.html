@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="66300">
+<meta name="theme-color" content="#faf9f5">
+<title>66300</title>
+<link rel="icon" href="data:,">
+<link rel="preload" as="image" href="tag66300.webp" fetchpriority="high">
+<link rel="preload" as="font" type="font/woff" href="taki-bold.woff" crossorigin>
+<link rel="preload" as="font" type="font/woff" href="sora-semibold.woff" crossorigin>
+<link rel="stylesheet" href="ui.css">
+<style>
+/* wczytywanie (wzór: wspolne/ui/wczytywanie.html): rozmyte miasto, napompowany tag 66300 z cyklicznym blikiem, pod nim koło z 12 jasnych kropek zapalanych po kolei na żółto; w nocy na czerni. Ruch tylko na opacity i transform, więc idzie dalej, gdy procesor składa miasto */
+#wczyt{--w:min(80vw,80vh,500px);position:fixed;inset:0;z-index:60;overflow:hidden;background:#8d9088;transition:opacity .35s ease-out}
+#wczyt::before{content:"";position:absolute;inset:-6%;filter:blur(14px);background:linear-gradient(rgba(16,20,24,.16),rgba(16,20,24,.16)),url(data:image/webp;base64,UklGRpwAAABXRUJQVlA4IJAAAACQBgCdASogAEUAPok4l0glI6IhMywAoBEJZwDEJCSiO9vSMCm0XddoL2Zs8V15ZiW2+WKOxMYBF3955+IAAP6NN6a7z3PlQbI2vwXfaQ2T4fGDwQbVeQWNVVDL668qL37Bf4tm9jKxvPy1hGUB6Jix5rSYWq/0fjGInxnS3yWajU/iOM4mTuSpNPikAPoBIAA=) center/cover}
+#wczyt.noc{background:var(--tusz)}#wczyt.noc::before{display:none}
+#wczyt.koniec{opacity:0;pointer-events:none}
+.wtag{position:absolute;left:50%;top:calc(50% - 56px);width:var(--w);aspect-ratio:997/499;transform:translate(-50%,-50%);background:url(tag66300.webp) center/100% 100%}
+.blik{position:absolute;inset:0;overflow:hidden;-webkit-mask:url(tag66300-maska.webp) center/100% 100%;mask:url(tag66300-maska.webp) center/100% 100%}
+.blik i{position:absolute;top:-60%;bottom:-60%;left:0;width:26%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.55) 30%,#fff 48%,#fff 54%,rgba(255,255,255,.55) 70%,rgba(255,255,255,0));animation:blik 2.4s cubic-bezier(.5,.05,.4,1) infinite}
+@keyframes blik{0%{transform:translateX(-160%) rotate(24deg)}46%,100%{transform:translateX(480%) rotate(24deg)}}
+/* pas światła na chromie pływa powoli w pionie, a zacieki rosną, puszczają kroplę i kurczą się; obrazek ma je wycięte (narzedzia/tag-ruchomy.py) */
+.blik b{position:absolute;left:0;right:0;top:27%;height:36%;background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.5) 34%,rgba(255,255,255,.88) 52%,rgba(255,255,255,.3) 62%,rgba(38,44,50,.26) 74%,rgba(38,44,50,0));animation:plywa 3.6s ease-in-out infinite alternate}
+@keyframes plywa{from{transform:translateY(-24%)}to{transform:translateY(26%)}}
+.kapie i{position:absolute;left:calc(var(--x)*1% - .5%);top:85%;width:1%;height:calc(var(--h)*1%);--ile:var(--t) var(--o) infinite}
+.kapie i::before{content:"";position:absolute;inset:0;background:#0a0a0b;transform-origin:50% 0;animation:cieknie var(--ile)}
+.kapie :is(b,u){position:absolute;inset:0;animation:zwisa var(--ile)}.kapie :is(b,u)::after{content:"";position:absolute;left:-15%;bottom:-3px;width:130%;aspect-ratio:1/1.5;border-radius:50% 50% 50% 50%/62% 62% 38% 38%;background:#0a0a0b}.kapie u{animation-name:spada-kropla}
+@keyframes cieknie{0%,100%{transform:scaleY(.4);animation-timing-function:cubic-bezier(.5,0,.6,1)}58%{transform:scaleY(1);animation-timing-function:cubic-bezier(.2,0,.3,1)}70%{transform:scaleY(.82);animation-timing-function:ease-in-out}}
+@keyframes zwisa{0%,100%{transform:translateY(-60%);animation-timing-function:cubic-bezier(.5,0,.6,1)}58%{transform:none;animation-timing-function:cubic-bezier(.2,0,.3,1)}70%{transform:translateY(-18%);animation-timing-function:ease-in-out}}
+@keyframes spada-kropla{0%,57.9%{transform:none;opacity:0}58%{transform:none;opacity:1;animation-timing-function:cubic-bezier(.5,0,.9,.6)}76%{transform:translateY(var(--dol));opacity:1}80%,100%{transform:translateY(calc(var(--dol)*1.2));opacity:0}}
+.iskra{position:absolute;aspect-ratio:1;transform:translate(-50%,-50%) scale(0);background:#fff;clip-path:polygon(50% 0,53% 47%,100% 50%,53% 53%,50% 100%,47% 53%,0 50%,47% 47%);animation:iskra 2.4s linear infinite}
+.iskra.s1{left:20.5%;top:8%;width:17%;animation-delay:.3s}.iskra.s2{left:88%;top:15%;width:12%;animation-delay:.7s}
+@keyframes iskra{0%{transform:translate(-50%,-50%) scale(0) rotate(-20deg)}8%{transform:translate(-50%,-50%) scale(1) rotate(0)}20%,100%{transform:translate(-50%,-50%) scale(0) rotate(24deg)}}
+.kropki{position:absolute;left:50%;top:calc(50% + var(--w)*.25 + 26px);width:0;height:0}
+.kropki i{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.42);transform:rotate(calc(var(--i)*30deg)) translateY(-38px)}
+.kropki i::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--akcent,#f8db53);opacity:0;will-change:opacity;animation:swiatlo 1.2s linear calc(var(--i)*.1s - 1.2s) infinite}
+@keyframes swiatlo{0%{opacity:0}5%{opacity:1}14%{opacity:1}48%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.kropki i::after{animation-duration:3.6s;animation-delay:calc(var(--i)*.3s - 3.6s)}.blik i,.iskra{display:none}.blik b,.kapie *,.kapie i::before{animation:none!important}.kapie u{opacity:0}}
+</style>
+</head>
+<body>
+<div id="wczyt" role="progressbar" aria-label="Wczytuję grę" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="wtag"><div class="blik"><b></b><i></i></div><span class="kapie"><i style="--x:14.95;--h:14.5;--t:5.2s;--o:-1.2s;--dol:330%"><b></b><u></u></i><i style="--x:35;--h:8.5;--t:6.4s;--o:-4.1s;--dol:560%"><b></b><u></u></i><i style="--x:55.75;--h:9.5;--t:5.8s;--o:-2.6s;--dol:500%"><b></b><u></u></i><i style="--x:69.5;--h:12;--t:6.9s;--o:-5.6s;--dol:400%"><b></b><u></u></i><i style="--x:88.55;--h:12.5;--t:4.7s;--o:-0.4s;--dol:380%"><b></b><u></u></i></span><b class="iskra s1"></b><b class="iskra s2"></b></div><div class="kropki"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div>
+<script src="wczyt.js"></script>
+<link rel="stylesheet" href="styl.css">
+<link rel="stylesheet" href="menu.css">
+<link rel="stylesheet" href="kreator.css">
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="avatary.css">
+<script src="tryb.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<canvas id="obraz"></canvas>
+<div id="woda"></div>
+<div id="hud" hidden>
+  <div id="predkosc"><b>0</b><span>km/h</span></div>
+  <canvas id="mapka" width="320" height="320"></canvas>
+  <div id="teksty">
+    <div>
+      <div id="nazwy"><p class="trik"><b id="trik"></b></p><p id="linia"></p></div>
+      <div id="licznikProb" hidden></div>
+      <div id="runda" hidden><b></b><span></span></div>
+      <div id="tabela" hidden></div>
+      <div id="ziomek" hidden><b></b><i></i><span></span></div>
+      <div id="wielki" hidden></div>
+      <div id="podWielki" hidden></div>
+      <div id="dymek" hidden></div>
+      <div id="wiadomosc"></div>
+    </div>
+    <div>
+      <div id="kolana" hidden>↓ ugnij kolana</div>
+      <div id="przechyl" hidden><u></u><i></i><b id="podmuchL">←</b><b id="podmuchP">→</b></div>
+      <div id="balans" hidden><i></i></div>
+      <div id="drzwi" hidden><kbd>Enter</kbd> przetrwaj do świtu</div>
+    </div>
+  </div>
+  <div id="stopka"></div>
+  <div id="radio"></div>
+</div>
+<div id="klawisze" hidden>
+  <p><kbd>↑</kbd> odpychanie <kbd>↓</kbd> hamulec <kbd>←</kbd><kbd>→</kbd> skręt <kbd>Spacja</kbd> skok</p>
+  <p><kbd>F</kbd> flip <kbd>G</kbd> chwyt <kbd>S</kbd> grind <kbd>Q</kbd><kbd>E</kbd> obrót w locie</p>
+  <p><kbd>R</kbd> wróć tu <kbd>E</kbd> zejdź z deski <kbd>Esc</kbd> menu <kbd>P</kbd> powtórka <kbd>H</kbd> schowaj to</p>
+  <p id="skroty"><kbd>1</kbd> Rynek <kbd>2</kbd> napis <kbd>3</kbd> fontanna <kbd>4</kbd> zjazd <kbd>5</kbd> przeszkody <kbd>6</kbd> wallride <kbd>7</kbd> blok 15 <kbd>8</kbd> całe miasto</p>
+</div>
+<div id="menu" data-e="start">
+  <h1 id="napis"><img src="tag66300.webp" alt="66300" width="997" height="499"><span class="blik"><b></b></span><span class="kapie"><i style="--x:14.95;--h:14.5;--t:5.2s;--o:-1.2s;--dol:330%"><b></b><u></u></i><i style="--x:35;--h:8.5;--t:6.4s;--o:-4.1s;--dol:560%"><b></b><u></u></i><i style="--x:55.75;--h:9.5;--t:5.8s;--o:-2.6s;--dol:500%"><b></b><u></u></i><i style="--x:69.5;--h:12;--t:6.9s;--o:-5.6s;--dol:400%"><b></b><u></u></i><i style="--x:88.55;--h:12.5;--t:4.7s;--o:-0.4s;--dol:380%"><b></b><u></u></i></span></h1>
+  <div class="okno szklo">
+    <section class="ek start jest" data-ek="start">
+      <div class="ruszaj">
+        <div data-stan><p id="stan" role="status">Wczytuję miasto…</p></div>
+        <button id="graj" type="button" hidden><b>Graj</b><small hidden></small></button>
+        <button id="e-czeka" type="button" disabled><b>Chwila</b></button>
+      </div>
+      <nav id="e-nav"></nav>
+    </section>
+    <h2 id="e-tytul"></h2>
+    <div id="miejsca"></div>
+    <section class="ek" data-ek="razem" data-tytul="Multiplayer">
+      <p id="razemStan" role="status" hidden></p>
+      <form id="wejscie">
+        <div class="dwa"><label class="pole"><span>Twój nick</span><input id="nick" type="text" placeholder="Np. Kuba" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
+        <label class="pole"><span>Nazwa ekipy</span><input id="nazwaEkipy" type="text" placeholder="Gram ze wszystkimi" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="opisEkipy"></label></div>
+        <div id="zapros"><input id="link" readonly aria-label="Link do ekipy"><div class="rzad"><button id="kopiujLink" type="button">Kopiuj link</button><button id="wyslijLink" type="button">Wyślij</button></div></div>
+        <p id="opisEkipy" class="drobne" aria-live="polite"></p><p id="ilu"></p>
+        <button id="zmienEkipe" class="wers" type="button" hidden>Przejdź do tej ekipy</button>
+        <div id="kolory" hidden></div><span id="poleKodu" hidden><input id="kod" type="hidden"></span>
+        <button id="dolacz" class="glowny tylko-przed" disabled>Jedziemy</button>
+      </form>
+      <button id="wyjdzRazem" class="wers" type="button" hidden>Jeźdź solo</button>
+    </section>
+    <section class="ek" data-ek="ustawienia" data-tytul="Ustawienia" id="ustawienia">
+      <label class="przel"><input type="checkbox" id="muzyka"><span>Muzyka</span></label>
+      <label class="pole wers"><span>Utwór</span><select id="utwor"></select></label>
+      <div class="wers" id="radioRzad" hidden><span id="radioCo" role="status"></span><button type="button" id="radioDalej">Następny</button></div>
+      <label class="przel"><input type="checkbox" id="odglosy" checked><span>Odgłosy</span></label>
+      <div id="trucki"></div>
+      <div id="zyroUst" hidden><label class="przel"><input type="checkbox" id="zyro"><span>Żyroskop do balansu</span></label><p class="drobne" id="zyroUwaga" hidden>Telefon odmówił dostępu do czujnika. Zamknij całkiem przeglądarkę, otwórz grę jeszcze raz i włącz to tutaj.</p></div>
+      <fieldset class="wybor" id="obrazJak"><legend>Obraz</legend><label><input type="radio" name="obraz" value="auto"><span>Auto</span></label><label><input type="radio" name="obraz" value="lzejszy"><span>Lżejszy</span></label><label><input type="radio" name="obraz" value="najlepszy"><span>Najlepszy</span></label></fieldset>
+      <label class="przel"><input type="checkbox" id="rozmycie" checked><span>Rozmycie tła</span></label>
+      <div id="mural"><label class="pole"><span>Nick na mural, gdy ustoisz rekordowe schody</span><input type="text" id="nickMural" maxlength="14" autocomplete="off" spellcheck="false"></label></div>
+      <button type="button" class="wers" data-do="wskazowki">Wskazówki</button>
+      <button type="button" class="wers" data-do="strojenie">Strojenie jazdy</button>
+      <details id="ster"></details>
+      <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
+        <p id="nrWersji" class="drobne">Wersja 51</p>
+    </section>
+    <section class="ek" data-ek="wskazowki" data-tytul="Wskazówki" id="wskazowki">
+      <details open><summary>Jazda</summary><p>Pompowanie: przytrzymaj skok w dołku, puść na dnie. Krawężnik trzeba przeskoczyć. Manual: szybko <span class="tk">↓ ↑</span><span class="tp">gałka w dół i w górę</span>. Do fontanny wjedź rozpędzony, deska sama popłynie.</p></details>
+      <details><summary>Wallride i slajd</summary><p>Podjedź do ściany pod kątem do 60° i skocz tuż przed nią. Skok na ścianie odbija od niej. Każda krawędź łapie po skoku, a niska także z jazdy obok, gdy wciśniesz grind. Wywrotka o ścianę jest tylko przy szybkim uderzeniu prawie na wprost.</p></details>
+      <details><summary>Rampa na stadionie</summary><p>Rampa jedzie sama. Lewo i prawo to ściany na ekranie, góra i dół prowadzą w poprzek. Skok trzymaj w drodze pod górę i puść przy krawędzi: wylot. Bez skoku: stall albo grind po rurze.</p></details>
+      <details><summary>Ziomek przy rampie</summary><p>Chce się przejechać. Nie chcesz pożyczać, to odjedź. Gdy zabierze deskę, goń go pieszo: na prostej jest szybszy, więc ścinaj zakręty i łap go, gdy się wywróci.</p></details>
+      <details><summary>Kosiarki</summary><p>Stań obok<span class="tk">, E wsiada, Enter startuje</span><span class="tp"> i dotknij „Wsiądź”, a potem „Start”</span>. Trzy okrążenia między pachołkami. Wygrywa suma punktów: 100, 80, 65, 50 i dalej coraz mniej za kolejność na mecie oraz 1 za każde 10 metrów skoszonej trawy. Trawa liczy się tylko raz, a równy pas świeżej trawy daje doładowanie. <span class="tk">Spacja</span><span class="tp">Przycisk Nóż</span> podnosi nóż: szybciej, ale bez punktów za trawę. Omijaj kopce kreta. <span class="tk">W wyścigu E i skróty pytają, zanim go przerwą.</span><span class="tp">„Wysiądź” w wyścigu trzeba dotknąć dwa razy.</span></p></details>
+      <details><summary>Restauracja</summary><p><span class="tk">Wejdź do baru i wciśnij Enter.</span><span class="tp">Wejdź do baru i dotknij „Przetrwaj do świtu”. Trzymaj ekran poziomo.</span> Za zapleczem czeka przetrwanie do świtu. Grasz tam solo albo z botami.</p></details>
+      <details><summary>Multiplayer</summary><p>W mieście mieści się 12 osób, a każdy ma swoje misje i rekordy. Do ekipy wejdzie każdy, kto ma jej link albo zna nazwę. Telefony odnajdują się przez publiczny serwer PeerJS, a jazdę, nicki i czat rozsyła reszcie telefon osoby, która gra najdłużej. Na czacie nie podawaj haseł ani danych.</p></details>
+      <details><summary>Ludzie i auta</summary><p>Ludzie schodzą z drogi, samochody hamują, ale nie zawsze zdążą: zderzenie to gleba. Ruch na ulicach zmienisz w „Strojenie jazdy”.</p></details>
+      <details class="tk"><summary>Pozostałe klawisze</summary><p>T stawia znacznik, do którego wraca R. Backspace wraca na start. C zmienia kamerę, M włącza muzykę, Z wyłącza ludzi i auta, B zaczyna deszcz kul, H pokazuje pomoc w grze. Cyfry przenoszą do miejsc z mapy, także w czasie jazdy.</p></details>
+    </section>
+    <section class="ek" data-ek="strojenie" data-tytul="Strojenie jazdy" id="strojenie">
+      <div class="kol"><div id="suwaki"></div><button id="domyslne" class="wers" type="button">Przywróć domyślne</button><button id="kopiuj" class="wers" type="button">Kopiuj ustawienia</button></div>
+      <p id="pomiar" class="drobne"></p>
+    </section>
+    <button id="e-wroc" type="button">Wróć</button>
+    <p id="uwagi"></p>
+  </div>
+</div>
+<audio id="nuta" src="muzyka/fortepian.m4a" loop preload="none"></audio>
+<script type="module" src="wejscie.js"></script>
+</body>
+</html>
