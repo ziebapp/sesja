@@ -1,0 +1,1 @@
+import("warka"===new URLSearchParams(location.search).get("swiat")?.replace("walka","warka")?"./warka.js":"./gra.js");
