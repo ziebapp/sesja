@@ -1,0 +1,1 @@
+let e=null;export function licznik(l){void 0!==l&&(e=Number.isInteger(l)&&l>0&&l<1e3?l:null);for(const l of document.querySelectorAll("[data-licznik]"))l.hidden=null===e,l.textContent=e??"",l.setAttribute("aria-label",null===e?"":`Teraz gra: ${e}`);return e}addEventListener("gracze",e=>licznik(e.detail??null));
