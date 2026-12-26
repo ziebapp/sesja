@@ -1,0 +1,29 @@
+
+.d-galka,.d-guzik,.d-maly,#hud>:is(#predkosc,#mapka,#ekipa,#radio,#powtorz,#fazosy){transition:opacity .16s}
+.laduje :is(.d-chwyt,.d-grind,.d-maly,.d-bieg),.laduje #hud>:is(#predkosc,#mapka,#ekipa,#radio,#powtorz,#fazosy){opacity:.22}
+.laduje #klawisze{opacity:0!important}
+#teksty{transition:opacity .16s}.laduje #teksty{opacity:0}.laduje #nauka{visibility:hidden}      
+:is(.laduje,.lad-tak,.lad-nie) .d-galka:not(.d-oczy)::before,:is(.laduje,.lad-tak,.lad-nie) .d-skok{background:var(--akcent)!important;border-color:var(--akcent)!important;color:var(--atrament)!important;-webkit-backdrop-filter:none;backdrop-filter:none}
+.laduje .d-galka i{border-color:var(--atrament)}.laduje .d-galka i::before{background:var(--atrament);opacity:.12}
+.laduje .d-skok{z-index:2}.laduje .d-skok::before{content:"";position:absolute;inset:-26px;border-radius:50%}      
+.laduje .d-strefa{width:50%;height:72%}
+.laduje:not(.lad-k) .d-galka:not(.d-oczy)::before,.laduje:not(.lad-s) .d-skok,.laduje:not(.lad-k) .lad-kier i,.laduje:not(.lad-s) .lad-skok b{animation:ladPuls .52s ease-in-out infinite alternate}
+@keyframes ladPuls{from{transform:none}to{transform:scale(1.07)}}
+.d-galka:not(.d-oczy)::after,.d-skok::after,.lad-kier::after,.lad-skok::after{content:"";position:absolute;inset:-11px;border-radius:50%;opacity:0;pointer-events:none;background:conic-gradient(var(--papier) calc(var(--domyka,0)*360deg),rgba(255,255,255,.28) 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px))}
+.lad-k :is(.d-galka:not(.d-oczy),.lad-kier)::after,.lad-s :is(.d-skok,.lad-skok)::after{opacity:1}
+.lad-tak :is(.d-galka:not(.d-oczy),.d-skok)::after{opacity:1;background:var(--akcent);animation:ladTak .4s ease-out forwards}
+@keyframes ladTak{to{transform:scale(1.45);opacity:0}}
+.lad-nie .d-galka:not(.d-oczy)::before,.lad-nie .d-skok{background:var(--koral)!important;border-color:var(--koral)!important}
+#ladKlawisze{position:absolute;left:50%;bottom:calc(var(--d) + 6px);display:none;align-items:center;gap:26px;transform:translateX(-50%)}
+.laduje #ladKlawisze{display:flex}.laduje.telefon #ladKlawisze:not(.pad){display:none}
+#ladKlawisze span{position:relative;display:grid;place-items:center}#ladKlawisze span::after{border-radius:16px;inset:-9px;-webkit-mask:none;mask:none;background:none;border:3px solid var(--papier);opacity:0}
+.lad-k #ladKlawisze .lad-kier::after,.lad-s #ladKlawisze .lad-skok::after{opacity:calc(.35 + .65*var(--domyka,0))}
+.lad-kier{grid-template:repeat(2,28px)/repeat(3,28px);gap:4px}.lad-kier i{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--akcent)}
+.lad-kier i::before{content:"";width:0;height:0;border:5px solid transparent;border-bottom:7px solid var(--atrament);border-top:0}
+.lad-kier .g{grid-area:1/2}.lad-kier .l{grid-area:2/1}.lad-kier .d{grid-area:2/2}.lad-kier .p{grid-area:2/3}.lad-kier .l::before{transform:rotate(-90deg)}.lad-kier .d::before{transform:rotate(180deg)}.lad-kier .p::before{transform:rotate(90deg)}
+.lad-skok b{display:grid;place-items:center;height:60px;min-width:150px;padding:0 18px;border-radius:12px;background:var(--akcent);color:var(--atrament);font:600 var(--t-przycisk)/1 var(--kroj)}
+.pad .lad-kier{grid-template:64px/64px;gap:0}.pad .lad-kier i:not(.g){display:none}.pad .lad-kier .g{grid-area:1/1;width:64px;height:64px;border-radius:50%}.pad .lad-kier .g::before{width:26px;height:26px;border:0;border-radius:50%;background:var(--atrament)}
+.pad .lad-skok b{width:64px;height:64px;min-width:0;padding:0;border-radius:50%}#ladKlawisze.pad span::after{border-radius:50%}
+@media (prefers-reduced-motion:reduce){.laduje .d-galka::before,.laduje .d-skok,.laduje .lad-kier i,.laduje .lad-skok b{animation-duration:1.4s!important}}
+#ladNapis{position:absolute;left:50%;bottom:calc(var(--d) + 96px);width:max-content;max-width:240px;transform:translateX(-50%);line-height:1.4;text-align:center;text-wrap:balance}
+.telefon #ladNapis{bottom:calc(var(--d) - 6px)}@media (orientation:portrait){.telefon #ladNapis{bottom:calc(var(--d) + 20px);left:calc(50% + 17px + (env(safe-area-inset-left) - env(safe-area-inset-right))/2);max-width:min(124px,calc(100vw - 266px))}}

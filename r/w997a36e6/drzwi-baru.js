@@ -1,0 +1,1 @@
+export const CZARNE=855310,KLAMKA=11770475;
