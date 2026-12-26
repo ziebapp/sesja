@@ -1,0 +1,1 @@
+export const STRASZNE=(()=>{if("undefined"==typeof location)return!0;try{return new URLSearchParams(location.search).has("dorosli")&&sessionStorage.setItem("proba.dorosli","1"),"1"===sessionStorage.getItem("proba.dorosli")}catch{return!1}})();

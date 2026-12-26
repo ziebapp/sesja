@@ -1,0 +1,1 @@
+import{STRASZNE as a}from"./dostep.js";const e="warka"===new URLSearchParams(location.search).get("swiat")?.replace("walka","warka");e&&!a&&(history.replaceState(null,"",location.pathname),document.getElementById("wczyt")?.classList.remove("noc")),import(e&&a?"./warka.js":"./gra.js");
