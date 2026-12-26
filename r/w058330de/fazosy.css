@@ -1,0 +1,25 @@
+
+#predkosc{box-sizing:border-box;min-width:var(--predkosc);justify-content:center}      
+#hud{--predkosc:100px}
+#fazosy{position:absolute;left:calc(var(--l) + var(--predkosc) + 10px);top:var(--g);display:flex;align-items:center;gap:8px;height:var(--kolo);padding:0 14px 0 12px;border:1px solid var(--hud-linia);border-radius:calc(var(--kolo)/2);background:var(--hud);-webkit-backdrop-filter:var(--rozmycie-hud-ui);backdrop-filter:var(--rozmycie-hud-ui);color:var(--papier);white-space:nowrap}
+#fazosy svg{display:block;width:20px;height:20px;fill:currentColor}#fazosy b{font:600 var(--t-tekst)/1 var(--kroj)}
+.bez-szkla #fazosy{background:var(--tusz-2);-webkit-backdrop-filter:none;backdrop-filter:none}
+#fazosy.hop svg{animation:fzHop .34s ease-out}@keyframes fzHop{35%{transform:scale(1.35) rotate(40deg)}}
+body:not(.telefon) #fazosy{top:calc(var(--g) + 160px)}body.razem:not(.telefon) #fazosy{top:calc(var(--g) + var(--kolo) + 172px)}body:is(.mru,.skate) #fazosy{display:none}
+#hud:has(#ekipa.otwarta) #fazosy,#hud:has(.czat:not([hidden])) #fazosy,.wyniki #fazosy{visibility:hidden}
+@media (orientation:landscape){.telefon #fazosy{left:auto;right:calc(var(--p) + var(--kolo) + 10px)}}
+.fz-liczby{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 16px}.fz-liczby p:nth-child(2){grid-column:2/4}.ek .fz-liczby p{margin:0}
+.fz-liczby b{display:block;font-weight:600;font-size:var(--t-pole);line-height:1;letter-spacing:-.03em;white-space:nowrap}.fz-liczby span{display:block;max-width:12em;margin-top:8px;color:var(--tusz-2);font-size:var(--t-podpis);line-height:1.35}
+.fz-siatka{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 16px}
+#menu .fz-rzecz{display:block;min-width:0;min-height:0;padding:0;border:0;border-radius:var(--rog);background:none;text-align:center;touch-action:manipulation}
+.fz-rzecz canvas,.fz-brak i{display:block;width:100%;aspect-ratio:1}.fz-brak i{border-radius:50%;background:var(--guzik)}.fz-siatka:not(.fz-szynszyle)>.fz-brak{padding-bottom:calc(7px + 1.2*var(--t-podpis))}      
+.fz-siatka .fz-szynszyl{display:block;width:100%;aspect-ratio:1;border-radius:0;background:url(tekstury/szynszyl.webp) center/100% 100%}.fz-brak .fz-szynszyl{background:var(--guzik);-webkit-mask:url(tekstury/szynszyl.webp) center/100% 100%;mask:url(tekstury/szynszyl.webp) center/100% 100%}
+.fz-siatka.fz-szynszyle{gap:20px 12px}.fz-szynszyle span{margin-inline:-5px}:is(.fz-rzecz,.fz-brak) span{display:block;text-align:center;margin-top:7px;color:var(--tusz-2);font-weight:400;font-size:var(--t-podpis);line-height:1.2}
+#menu[data-e=fazos] .okno{inset:0;width:auto;background:none;-webkit-backdrop-filter:none;backdrop-filter:none}#menu[data-e=fazos] #e-tytul{display:none}#menu[data-e=fazos] #e-wroc{z-index:1}
+#menu .okno>.fz-jeden{inset:0;padding:0;overflow:hidden}#menu .fz-jeden:not(.zywy){background:var(--szklo-pelne)}
+.fz-pole{position:absolute;inset:calc(var(--gora) + 96px) 0 var(--d);touch-action:none;cursor:grab}.fz-pole:active{cursor:grabbing}
+.fz-opis{position:absolute;left:var(--l);right:var(--p);top:var(--gora);pointer-events:none}.fz-opis h2{margin:0 0 14px;font-size:var(--t-ekran);line-height:1;letter-spacing:-.035em}#menu .fz-opis p{margin:0;font-size:var(--t-maly);line-height:1.6}#menu .fz-opis p+p{color:var(--tusz-2)}
+@media (orientation:landscape){.fz-opis{right:auto;width:calc(var(--okno) - var(--l) - var(--p))}.fz-pole{inset:20px 0 20px var(--okno)}#menu[data-e=fazos] #e-wroc{width:calc((var(--okno) - var(--l) - var(--p) - var(--szpara))/2)}}
+@media (min-width:740px) and (min-height:680px){.fz-siatka{gap:22px 20px}.fz-liczby{gap:0 20px}}
+@media (prefers-reduced-motion:reduce){#fazosy.hop svg{animation:none}}
+#hud #ekipa li button .fz-ile{flex:none;margin-left:8px;color:var(--tusz);font:600 var(--t-podpis)/1 var(--kroj);display:flex;align-items:center;gap:5px}#hud #ekipa li button .fz-ile span{margin:0;padding:0;color:inherit;font:inherit}#hud #ekipa li button .fz-ile svg{width:12px;height:12px;fill:currentColor}#hud #ekipa li button span:empty+.fz-ile{margin-left:auto}#hud #ekipa li button:has(.fz-ile) b{flex-shrink:0;max-width:calc(100% - 128px)}      

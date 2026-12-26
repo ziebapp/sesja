@@ -1,0 +1,1 @@
+export const PED={od:7,do:50/3.6};export const ped=o=>Math.max(0,Math.min(1,(o-PED.od)/(PED.do-PED.od)));export const wywrot=o=>"foil"===o.mode&&Math.abs(o.bal)>.999;
