@@ -1,0 +1,10 @@
+
+#mruCzern{position:fixed;inset:0;z-index:1;opacity:0;pointer-events:none;background:#000}#mruCzern.biala{background:#f3f7f7}
+#mru{position:fixed;inset:0;z-index:2;touch-action:none;pointer-events:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}#mru[hidden]{display:none}
+body.mru :is(#dotyk,#predkosc,#mapka,#klawisze,#powtorz,#licznikProb,#nauka,#woda,#balans,#kolana,#drzwi,#runda,#ziomek,#pieszo),body.mru #radio{display:none!important}
+#mru .d-galka.bieg i{border-color:var(--akcent)}#mru .d-galka.bieg i::before{background:var(--akcent);opacity:.8}
+#mru .d-guzik{width:72px;height:72px;font-size:10px;letter-spacing:.05em;text-indent:.05em;bottom:calc(150px + env(safe-area-inset-bottom))}
+#mru .m-zapalka{right:calc(12px + env(safe-area-inset-right))}#mru .m-strzalka{right:calc(94px + env(safe-area-inset-right))}#mru .m-ej{left:calc(52px + env(safe-area-inset-left))}
+@media (orientation:landscape){.telefon #mru .d-guzik{width:66px;height:66px;bottom:calc(var(--d) + 122px)}.telefon #mru .m-ej{left:calc(var(--l) + 21px)}.telefon #mru .m-zapalka{right:var(--p)}.telefon #mru .m-strzalka{right:calc(var(--p) + 74px)}}
+@media (min-width:740px) and (min-height:600px){.telefon #mru .d-guzik{width:84px;height:84px;font-size:11px;bottom:calc(172px + env(safe-area-inset-bottom))}.telefon #mru .m-zapalka{right:calc(20px + env(safe-area-inset-right))}.telefon #mru .m-strzalka{right:calc(116px + env(safe-area-inset-right))}.telefon #mru .m-ej{left:calc(68px + env(safe-area-inset-left))}}
+#wyjdzMru{width:100%;min-height:52px;margin-bottom:var(--szpara)}#wyjdzMru[hidden]{display:none}

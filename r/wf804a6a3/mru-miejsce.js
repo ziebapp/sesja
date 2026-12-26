@@ -1,0 +1,1 @@
+export const DZIURA={x:254.5,z:-114.75,x0:253.5,x1:255.5,z0:-115.5,z1:-114,rx:.8,rz:.6};export const wDziurze=(o,x,z=0)=>o>DZIURA.x0-z&&o<DZIURA.x1+z&&x>DZIURA.z0-z&&x<DZIURA.z1+z;export const obokDziury=o=>[250.6-o%4*.95,Math.floor(o/4)%3*.95-117,Math.PI/2];
