@@ -1,0 +1,1 @@
+export const ZAJECIA={skate:"gra w S.K.A.T.E.",kosiarki:"na kosiarkach",bijatyka:"w bijatyce",bunkier:"w podziemiach",kule:"pod kulami"};export const podKulami=(e,a)=>["ostrzezenie","deszcz","koniec"].includes(e)||"przerwa"===e&&a<7;export const zajOk=e=>"string"==typeof e&&Object.hasOwn(ZAJECIA,e)?e:"";export const zajety=(e,a=!1)=>!(!e.gdzie&&(!e.zaj||a&&"skate"===e.zaj));

@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex,nofollow">
 <script>(function(){var q=new URLSearchParams(location.search);if(q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
 <script>(()=>{const e="https://66300.pl/",t="https://ziebapp.github.io",n=/^(?:(?:proba|warka|online|pomysly)\.[\w.-]{1,40}|ziomek66300)$/,o="#przenies=",r=(()=>{try{return window.localStorage}catch{return null}})();if(location.origin+"/"===e){if(!location.hash.startsWith(o))return;const e=location.hash.slice(10);if(history.replaceState(null,"",location.pathname+location.search),!r||!document.referrer.startsWith(t+"/"))return;try{const t=JSON.parse((new TextDecoder).decode(Uint8Array.from(atob(e.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0))));for(const[e,o]of Object.entries(t))n.test(e)&&"string"==typeof o&&o.length<3e4&&null===r.getItem(e)&&r.setItem(e,o)}catch{}return}if(location.origin!==t)return;const a=matchMedia("(display-mode: standalone),(display-mode: fullscreen)").matches||!0===navigator.standalone,c=()=>{const t={};let a=0;try{for(const e of Object.keys(r??{}))if(n.test(e)){const n=r.getItem(e);n.length<3e4&&(a+=n.length)<12e4&&(t[e]=n)}}catch{}let c="";for(const e of(new TextEncoder).encode(JSON.stringify(t)))c+=String.fromCharCode(e);return e+location.search+o+btoa(c).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")},s=()=>{const e=document.getElementById("graj");if(!e||document.getElementById("przenosiny"))return;const t=document.createElement("button");t.id="przenosiny",t.type="button",t.innerHTML="<span>Gra ma nowy adres: 66300.pl</span><b>Przejdź</b>",t.onclick=()=>{location.href=c()},e.before(t)};fetch(e+"wersja.json?x="+Date.now(),{cache:"no-store"}).then(e=>e.ok?e.json():null).then(e=>{e?.nr>=43&&(a||window.__proba?.gra?.()?"loading"===document.readyState?addEventListener("DOMContentLoaded",s):s():location.replace(c()))}).catch(()=>{})})();</script>
-<base href="r/w79bbf067/">
+<base href="r/w1595266b/">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../../ikona-32.png">
@@ -134,7 +134,7 @@
       <button type="button" class="wers" data-do="strojenie">Strojenie jazdy</button>
       <details id="ster"></details>
       <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
-        <p id="nrWersji" class="drobne">Wersja 56 · <a href="../../stara/">poprzednia gra</a></p>
+        <p id="nrWersji" class="drobne">Wersja 57 · <a href="../../stara/">poprzednia gra</a></p>
     </section>
     <section class="ek" data-ek="wskazowki" data-tytul="Wskazówki" id="wskazowki">
       <details open><summary>Jazda</summary><p>Pompowanie: przytrzymaj skok w dołku, puść na dnie. Krawężnik trzeba przeskoczyć. Z bardzo wysoka: tuż nad ziemią zaświecą się <span class="tk">strzałki i Spacja</span><span class="tp">gałka i Skok</span>, przytrzymaj oba, aż deska siądzie. Manual: szybko <span class="tk">↓ ↑</span><span class="tp">gałka w dół i w górę</span>. Do fontanny wjedź rozpędzony, deska sama popłynie.</p></details>
