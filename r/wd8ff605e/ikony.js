@@ -1,0 +1,1 @@
+export const ikona=e=>`<svg class="ikona" aria-hidden="true"><use href="ikony.svg#i-${e}"/></svg>`;export const barwa=e=>getComputedStyle(document.documentElement).getPropertyValue("--"+e).trim();

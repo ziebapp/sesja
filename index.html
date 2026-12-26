@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex,nofollow">
 <script>(function(){var q=new URLSearchParams(location.search);if(q.has('gracz')||q.has('solo')){location.replace(location.pathname.replace(/index\.html$/,'')+'stara/'+location.search+location.hash);return}window.__korzen=location.origin+location.pathname.replace(/[^/]*$/,'')})()</script>
 <script>(()=>{const e="https://66300.pl/",t="https://ziebapp.github.io",n=/^(?:(?:proba|warka|online|pomysly)\.[\w.-]{1,40}|ziomek66300)$/,o="#przenies=",r=(()=>{try{return window.localStorage}catch{return null}})();if(location.origin+"/"===e){if(!location.hash.startsWith(o))return;const e=location.hash.slice(10);if(history.replaceState(null,"",location.pathname+location.search),!r||!document.referrer.startsWith(t+"/"))return;try{const t=JSON.parse((new TextDecoder).decode(Uint8Array.from(atob(e.replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0))));for(const[e,o]of Object.entries(t))n.test(e)&&"string"==typeof o&&o.length<3e4&&null===r.getItem(e)&&r.setItem(e,o)}catch{}return}if(location.origin!==t)return;const a=matchMedia("(display-mode: standalone),(display-mode: fullscreen)").matches||!0===navigator.standalone,c=()=>{const t={};let a=0;try{for(const e of Object.keys(r??{}))if(n.test(e)){const n=r.getItem(e);n.length<3e4&&(a+=n.length)<12e4&&(t[e]=n)}}catch{}let c="";for(const e of(new TextEncoder).encode(JSON.stringify(t)))c+=String.fromCharCode(e);return e+location.search+o+btoa(c).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")},s=()=>{const e=document.getElementById("graj");if(!e||document.getElementById("przenosiny"))return;const t=document.createElement("button");t.id="przenosiny",t.type="button",t.innerHTML="<span>Gra ma nowy adres: 66300.pl</span><b>Przejdź</b>",t.onclick=()=>{location.href=c()},e.before(t)};fetch(e+"wersja.json?x="+Date.now(),{cache:"no-store"}).then(e=>e.ok?e.json():null).then(e=>{e?.nr>=43&&(a||window.__proba?.gra?.()?"loading"===document.readyState?addEventListener("DOMContentLoaded",s):s():location.replace(c()))}).catch(()=>{})})();</script>
-<base href="r/w56c01e12/">
+<base href="r/wd8ff605e/">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../apple-touch-icon.png">
 <link rel="icon" type="image/png" href="../../ikona-32.png">
@@ -53,6 +53,7 @@
 <div id="wczyt" role="progressbar" aria-label="Wczytuję grę" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="wtag"><div class="blik"><b></b><i></i></div><span class="kapie"><i style="--x:14.95;--h:14.5;--t:5.2s;--o:-1.2s;--dol:330%"><b></b><u></u></i><i style="--x:35;--h:8.5;--t:6.4s;--o:-4.1s;--dol:560%"><b></b><u></u></i><i style="--x:55.75;--h:9.5;--t:5.8s;--o:-2.6s;--dol:500%"><b></b><u></u></i><i style="--x:69.5;--h:12;--t:6.9s;--o:-5.6s;--dol:400%"><b></b><u></u></i><i style="--x:88.55;--h:12.5;--t:4.7s;--o:-0.4s;--dol:380%"><b></b><u></u></i></span><b class="iskra s1"></b><b class="iskra s2"></b></div><div class="kropki"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div>
 <script src="wczyt.js"></script>
 <link rel="stylesheet" href="styl.css">
+<link rel="stylesheet" href="ladowanie.css">
 <link rel="stylesheet" href="menu.css">
 <link rel="stylesheet" href="kreator.css">
 <link rel="stylesheet" href="ui.css">
@@ -77,8 +78,6 @@
       <div id="wiadomosc"></div>
     </div>
     <div>
-      <div id="kolana" hidden>↓ ugnij kolana</div>
-      <div id="przechyl" hidden><u></u><i></i><b id="podmuchL">←</b><b id="podmuchP">→</b></div>
       <div id="balans" hidden><i></i></div>
       <div id="drzwi" hidden><kbd>Enter</kbd> przetrwaj do świtu</div>
     </div>
@@ -124,7 +123,7 @@
       <div class="wers" id="radioRzad" hidden><span id="radioCo" role="status"></span><button type="button" id="radioDalej">Następny</button></div>
       <label class="przel"><input type="checkbox" id="odglosy" checked><span>Odgłosy</span></label>
       <div id="trucki"></div>
-      <div id="zyroUst" hidden><label class="przel"><input type="checkbox" id="zyro"><span>Żyroskop do balansu</span></label><p class="drobne" id="zyroUwaga" hidden>Telefon odmówił dostępu do czujnika. Zamknij całkiem przeglądarkę, otwórz grę jeszcze raz i włącz to tutaj.</p></div>
+      <div id="zyroUst" hidden><label class="przel"><input type="checkbox" id="zyro"><span>Skręcanie na foilu przechylaniem telefonu</span></label><p class="drobne" id="zyroUwaga" hidden>Telefon odmówił dostępu do czujnika. Zamknij całkiem przeglądarkę, otwórz grę jeszcze raz i włącz to tutaj.</p></div>
       <fieldset class="wybor" id="obrazJak"><legend>Obraz</legend><label><input type="radio" name="obraz" value="auto"><span>Auto</span></label><label><input type="radio" name="obraz" value="lzejszy"><span>Lżejszy</span></label><label><input type="radio" name="obraz" value="najlepszy"><span>Najlepszy</span></label></fieldset>
       <label class="przel"><input type="checkbox" id="rozmycie" checked><span>Rozmycie tła</span></label>
       <div id="mural"><label class="pole"><span>Nick na mural, gdy ustoisz rekordowe schody</span><input type="text" id="nickMural" maxlength="14" autocomplete="off" spellcheck="false"></label></div>
@@ -132,10 +131,10 @@
       <button type="button" class="wers" data-do="strojenie">Strojenie jazdy</button>
       <details id="ster"></details>
       <details id="autorzy"><summary>Autorzy i licencje</summary><p class="drobne"></p></details>
-        <p id="nrWersji" class="drobne">Wersja 51 · <a href="../../stara/">poprzednia gra</a></p>
+        <p id="nrWersji" class="drobne">Wersja 52 · <a href="../../stara/">poprzednia gra</a></p>
     </section>
     <section class="ek" data-ek="wskazowki" data-tytul="Wskazówki" id="wskazowki">
-      <details open><summary>Jazda</summary><p>Pompowanie: przytrzymaj skok w dołku, puść na dnie. Krawężnik trzeba przeskoczyć. Manual: szybko <span class="tk">↓ ↑</span><span class="tp">gałka w dół i w górę</span>. Do fontanny wjedź rozpędzony, deska sama popłynie.</p></details>
+      <details open><summary>Jazda</summary><p>Pompowanie: przytrzymaj skok w dołku, puść na dnie. Krawężnik trzeba przeskoczyć. Z bardzo wysoka: tuż nad ziemią zaświecą się <span class="tk">strzałki i Spacja</span><span class="tp">gałka i Skok</span>, przytrzymaj oba, aż deska siądzie. Manual: szybko <span class="tk">↓ ↑</span><span class="tp">gałka w dół i w górę</span>. Do fontanny wjedź rozpędzony, deska sama popłynie.</p></details>
       <details><summary>Wallride i slajd</summary><p>Podjedź do ściany pod kątem do 60° i skocz tuż przed nią. Skok na ścianie odbija od niej. Każda krawędź łapie po skoku, a niska także z jazdy obok, gdy wciśniesz grind. Wywrotka o ścianę jest tylko przy szybkim uderzeniu prawie na wprost.</p></details>
       <details><summary>Rampa na stadionie</summary><p>Rampa jedzie sama. Lewo i prawo to ściany na ekranie, góra i dół prowadzą w poprzek. Skok trzymaj w drodze pod górę i puść przy krawędzi: wylot. Bez skoku: stall albo grind po rurze.</p></details>
       <details><summary>Ziomek przy rampie</summary><p>Chce się przejechać. Nie chcesz pożyczać, to odjedź. Gdy zabierze deskę, goń go pieszo: na prostej jest szybszy, więc ścinaj zakręty i łap go, gdy się wywróci.</p></details>
